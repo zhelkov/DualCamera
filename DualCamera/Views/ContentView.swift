@@ -1000,8 +1000,8 @@ struct ContentView: View {
                         .padding(.horizontal, 16)
                         .padding(.bottom, HUDTheme.bottomStripMinimumHeight
                                  + HUDTheme.zoomControlFixedHeight
-                                 + HUDTheme.zoomAdjusterVerticalPadding * 2
-                                 + 16)
+                                 + HUDTheme.zoomAdjusterVerticalPadding
+                                 + 4)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
@@ -1037,12 +1037,12 @@ struct ContentView: View {
                 ForEach(WhiteBalancePreset.allCases) { preset in
                     whiteBalanceChip(preset)
                 }
-                Spacer(minLength: 0)
                 Text("\(Int(camera.whiteBalanceTemperature))K")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .fixedSize()
+                    .layoutPriority(1)
             }
         }
         .panelBackground()
@@ -1080,7 +1080,6 @@ struct ContentView: View {
             }
         }
     }
-
     /// Значение выдержки в знаменателе: 15…1800.
     private var shutterDenominator: Binding<Double> {
         Binding(get: { max(15, min(1800, 1 / max(camera.exposureDuration, 0.0001))) },
@@ -1091,14 +1090,15 @@ struct ContentView: View {
         VStack(spacing: 8) {
             Slider(value: shutterDenominator, in: 15...1800)
                 .tint(HUDTheme.yellow)
-            HStack(spacing: 14) {
+            HStack(spacing: 8) {
+                plainChip("auto", active: !camera.isExposureCustom) {
+                    camera.resetExposureToAuto()
+                }
                 ForEach(shutterPresets, id: \.self) { value in
-                    plainChip("1/\(value)",
-                              active: isCurrentShutter(value)) {
+                    plainChip("1/\(value)", active: isCurrentShutter(value)) {
                         camera.setExposureDuration(1 / Double(value))
                     }
                 }
-                Spacer(minLength: 0)
             }
         }
         .panelBackground()
@@ -1145,7 +1145,7 @@ struct ContentView: View {
                 }
             }
             .foregroundStyle(active ? Color.black : Color.white)
-            .frame(width: 40, height: 26)
+            .frame(maxWidth: .infinity, minHeight: 26)
             .background(active ? HUDTheme.yellow : Color.white.opacity(0.16),
                         in: RoundedRectangle(cornerRadius: 7))
         }
@@ -1169,7 +1169,7 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 
-    /// Значение без подложки: длинные числа не обрезаются.
+    /// Значение на всю доступную ширину: ряд разносится по экрану.
     private func plainChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.selection()
@@ -1179,7 +1179,8 @@ struct ContentView: View {
                 .font(.caption2.weight(active ? .bold : .regular))
                 .foregroundStyle(active ? HUDTheme.yellow : Color.white)
                 .lineLimit(1)
-                .fixedSize()
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
     }
