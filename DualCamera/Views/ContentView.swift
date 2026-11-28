@@ -922,10 +922,7 @@ struct ContentView: View {
 
 
     private var whiteBalanceLabel: String {
-        if camera.whiteBalancePreset == .auto {
-            return "\(Int(camera.whiteBalanceTemperature))K A"
-        }
-        return "\(Int(camera.whiteBalanceTemperature))K \(camera.whiteBalancePreset.title)"
+        "\(Int(camera.whiteBalanceTemperature))K"
     }
 
     private var exposureLabel: String {
@@ -961,14 +958,19 @@ struct ContentView: View {
                 activePanel = isActive ? nil : .adjustment(adjustment)
             }
         } label: {
-            Text(adjustment.buttonTitle(shutter: shutterLabel(camera.exposureDuration)))
+            Text(adjustment.buttonTitle(shutter: Self.shutterButtonTitle))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(isActive ? HUDTheme.yellow : .white)
                 .frame(width: HUDTheme.iconButtonSize, height: HUDTheme.iconButtonSize)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .buttonStyle(HUDIconButtonStyle(isActive: isActive, size: HUDTheme.iconButtonSize))
         .accessibilityLabel(adjustment.accessibilityTitle)
     }
+
+    /// Статичная подпись кнопки выдержки: показывает доступный диапазон.
+    private static let shutterButtonTitle = "1/30"
 
     private var selfTimerButton: some View {
         Button {
@@ -977,8 +979,8 @@ struct ContentView: View {
                 activePanel = activePanel == .timer ? nil : .timer
             }
         } label: {
-            Text(selfTimerSeconds > 0 ? "\(selfTimerSeconds)с" : "Тайм")
-                .font(.system(size: 11, weight: .semibold))
+            Image(systemName: "timer")
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(activePanel == .timer || selfTimerSeconds > 0
                                  ? HUDTheme.yellow : .white)
                 .frame(width: HUDTheme.iconButtonSize, height: HUDTheme.iconButtonSize)
@@ -988,20 +990,22 @@ struct ContentView: View {
         .accessibilityLabel("Отсрочка затвора")
     }
 
-    /// Панель выбранной настройки: во всю ширину, под блоком кнопок.
+    /// Панель выбранной настройки: во всю ширину, у нижнего края над зумом.
     private var adjustmentsPanelOverlay: some View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
+                Spacer(minLength: 0)
                 if let panel = activePanel {
                     panelView(panel)
                         .padding(.horizontal, 16)
-                        .padding(.top, max(HUDTheme.topStripMinimumHeight,
-                                           geometry.safeAreaInsets.top + HUDTheme.topSafeAreaAddition) + 8)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .padding(.bottom, HUDTheme.bottomStripMinimumHeight
+                                 + HUDTheme.zoomControlFixedHeight
+                                 + HUDTheme.zoomAdjusterVerticalPadding * 2
+                                 + 16)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
-                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .ignoresSafeArea()
     }
@@ -1037,6 +1041,8 @@ struct ContentView: View {
                 Text("\(Int(camera.whiteBalanceTemperature))K")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize()
             }
         }
         .panelBackground()
@@ -1053,14 +1059,11 @@ struct ContentView: View {
                    in: Double(camera.isoRange.lowerBound)...Double(max(camera.isoRange.upperBound,
                                                                       camera.isoRange.lowerBound + 1)))
                 .tint(HUDTheme.yellow)
-            HStack(spacing: 8) {
+            HStack(spacing: 14) {
                 ForEach(isoPresets, id: \.self) { value in
                     isoChip(value)
                 }
                 Spacer(minLength: 0)
-                Text("\(Int(camera.isoValue.rounded()))")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.white)
             }
         }
         .panelBackground()
@@ -1069,7 +1072,7 @@ struct ContentView: View {
     private func isoChip(_ value: Int?) -> some View {
         let isAuto = value == nil
         let active = isAuto ? !camera.isExposureCustom : isCurrentISO(value)
-        return chip(isAuto ? "auto" : "\(value ?? 0)", active: active) {
+        return plainChip(isAuto ? "auto" : "\(value ?? 0)", active: active) {
             if let value {
                 camera.setISO(Float(value))
             } else {
@@ -1078,27 +1081,33 @@ struct ContentView: View {
         }
     }
 
-    private var shutterSliderValue: Binding<Double> {
-        Binding(get: { 1 / max(camera.exposureDuration, 0.0001) },
+    /// Значение выдержки в знаменателе: 15…1800.
+    private var shutterDenominator: Binding<Double> {
+        Binding(get: { max(15, min(1800, 1 / max(camera.exposureDuration, 0.0001))) },
                 set: { camera.setExposureDuration(1 / max($0, 1)) })
     }
 
     private var shutterPanel: some View {
         VStack(spacing: 8) {
-            Slider(value: shutterSliderValue,
-                   in: (1 / max(camera.exposureDurationRange.upperBound, 0.0001))...(1 / max(camera.exposureDurationRange.lowerBound, 0.0001)))
+            Slider(value: shutterDenominator, in: 15...1800)
                 .tint(HUDTheme.yellow)
-            HStack(spacing: 8) {
-                chip("auto", active: !camera.isExposureCustom) {
-                    camera.resetExposureToAuto()
+            HStack(spacing: 14) {
+                ForEach(shutterPresets, id: \.self) { value in
+                    plainChip("1/\(value)",
+                              active: isCurrentShutter(value)) {
+                        camera.setExposureDuration(1 / Double(value))
+                    }
                 }
                 Spacer(minLength: 0)
-                Text(shutterLabel(camera.exposureDuration))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.white)
             }
         }
         .panelBackground()
+    }
+
+    private var shutterPresets: [Int] { [25, 33, 50, 100] }
+
+    private func isCurrentShutter(_ denominator: Int) -> Bool {
+        abs(1 / max(camera.exposureDuration, 0.0001) - Double(denominator)) < 0.5
     }
 
     private var timerPanel: some View {
@@ -1156,6 +1165,21 @@ struct ContentView: View {
                 .frame(height: 26)
                 .background(active ? HUDTheme.yellow : Color.white.opacity(0.16),
                             in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Значение без подложки: длинные числа не обрезаются.
+    private func plainChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            Text(title)
+                .font(.caption2.weight(active ? .bold : .regular))
+                .foregroundStyle(active ? HUDTheme.yellow : Color.white)
+                .lineLimit(1)
+                .fixedSize()
         }
         .buttonStyle(.plain)
     }
