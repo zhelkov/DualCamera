@@ -922,13 +922,17 @@ struct ContentView: View {
 
 
     private var whiteBalanceLabel: String {
-        "\(Int(camera.whiteBalanceTemperature))K"
+        !camera.isWhiteBalanceManual && camera.whiteBalancePreset == .auto
+            ? "AWB"
+            : "\(Int(camera.whiteBalanceTemperature))K"
     }
 
-    private var exposureLabel: String {
-        let iso = Int(camera.isoValue.rounded())
-        let shutter = shutterLabel(camera.exposureDuration)
-        return camera.isExposureCustom ? "ISO \(iso) · \(shutter)" : "ISO \(iso) A · \(shutter)"
+    private var isoLabel: String {
+        camera.isExposureCustom ? "ISO \(Int(camera.isoValue.rounded()))" : "ISO A"
+    }
+
+    private var shutterRowLabel: String {
+        camera.isExposureCustom ? shutterLabel(camera.exposureDuration) : "1/30"
     }
 
     private func shutterLabel(_ seconds: Double) -> String {
@@ -1000,14 +1004,17 @@ struct ContentView: View {
                         .padding(.horizontal, 16)
                         .padding(.bottom, HUDTheme.bottomStripMinimumHeight
                                  + HUDTheme.zoomControlFixedHeight
-                                 + HUDTheme.zoomAdjusterVerticalPadding
-                                 + 4)
+                                 - panelExtraBottomInset(panel))
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .ignoresSafeArea()
+    }
+
+    private func panelExtraBottomInset(_ panel: ActivePanel) -> CGFloat {
+        panel == .adjustment(.whiteBalance) ? 12 : 0
     }
 
     @ViewBuilder
@@ -1037,12 +1044,6 @@ struct ContentView: View {
                 ForEach(WhiteBalancePreset.allCases) { preset in
                     whiteBalanceChip(preset)
                 }
-                Text("\(Int(camera.whiteBalanceTemperature))K")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .layoutPriority(1)
             }
         }
         .panelBackground()
@@ -1072,7 +1073,7 @@ struct ContentView: View {
     private func isoChip(_ value: Int?) -> some View {
         let isAuto = value == nil
         let active = isAuto ? !camera.isExposureCustom : isCurrentISO(value)
-        return plainChip(isAuto ? "auto" : "\(value ?? 0)", active: active) {
+        return plainChip(isAuto ? "AUTO" : "\(value ?? 0)", active: active) {
             if let value {
                 camera.setISO(Float(value))
             } else {
@@ -1091,7 +1092,7 @@ struct ContentView: View {
             Slider(value: shutterDenominator, in: 15...1800)
                 .tint(HUDTheme.yellow)
             HStack(spacing: 8) {
-                plainChip("auto", active: !camera.isExposureCustom) {
+                plainChip("AUTO", active: !camera.isExposureCustom) {
                     camera.resetExposureToAuto()
                 }
                 ForEach(shutterPresets, id: \.self) { value in
@@ -1130,7 +1131,7 @@ struct ContentView: View {
     }
 
     private func whiteBalanceChip(_ preset: WhiteBalancePreset) -> some View {
-        let active = camera.whiteBalancePreset == preset
+        let active = !camera.isWhiteBalanceManual && camera.whiteBalancePreset == preset
         return Button {
             Haptics.selection()
             camera.setWhiteBalancePreset(preset)
@@ -1296,7 +1297,14 @@ struct ContentView: View {
             Text("\(settings.frameRate.rawValue) FPS")
             Text(settings.audioQuality == .aac ? "AAC" : "Lossless")
             Text(whiteBalanceLabel)
-            Text(exposureLabel)
+            Text(isoLabel)
+            HStack(spacing: 3) {
+                Text(shutterRowLabel)
+                if !camera.isExposureCustom {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 8, weight: .semibold))
+                }
+            }
             if camera.isFocusExposureLocked {
                 Text("AE/AF LOCK")
                     .foregroundStyle(HUDTheme.yellow)

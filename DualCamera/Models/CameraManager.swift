@@ -65,10 +65,11 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     private(set) var isFocusExposureLocked = false
     /// Баланс белого: пресет и текущая температура.
     private(set) var whiteBalancePreset: WhiteBalancePreset = .auto
+    /// Температура выставлена вручную ползунком.
+    private(set) var isWhiteBalanceManual = false
     private(set) var whiteBalanceTemperature: Float = 5500
     private(set) var whiteBalanceRange: ClosedRange<Float> = 2500...8500
     /// Ручная экспозиция: ISO и выдержка.
-    private var liveValueTimer: DispatchSourceTimer?
     private(set) var isoValue: Float = 100
     private(set) var isoRange: ClosedRange<Float> = 34...1600
     private(set) var exposureDuration: Double = 1.0 / 60
@@ -232,8 +233,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         NotificationCenter.default.removeObserver(self,
                                                   name: UIDevice.orientationDidChangeNotification,
                                                   object: nil)
-        liveValueTimer?.cancel()
-        liveValueTimer = nil
         if orientationObserverRegistered {
             UIDevice.current.endGeneratingDeviceOrientationNotifications()
         }
@@ -297,7 +296,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                 }
                 self.checkPreviewLayersAfterStart()
                 self.refreshImageAdjustments()
-                self.startLiveValuePolling()
 
                 // Характеристики читаем на очереди сессии, применяем на главной.
                 let unit = self.backCameraZoomUnit
@@ -346,7 +344,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         sessionQueue.async { [weak self] in
             guard let self, self.session.isRunning else { return }
             self.stopLowLightMonitoring()
-            self.stopLiveValuePolling()
             self.session.stopRunning()
             self.deactivateAudioSession()
             self.updateOnMain { self.isRunning = false }
@@ -828,6 +825,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             self.updateOnMain {
                 self.whiteBalancePreset = preset
                 self.whiteBalanceTemperature = current
+                self.isWhiteBalanceManual = false
             }
         }
     }
@@ -840,7 +838,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             Self.applyLockedWhiteBalance(to: device, temperature: kelvin, tint: 0)
             device.unlockForConfiguration()
             self.updateOnMain {
-                self.whiteBalancePreset = .auto
+                self.isWhiteBalanceManual = true
                 self.whiteBalanceTemperature = kelvin
             }
         }
@@ -940,41 +938,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         updateOnMain { self.isoRange = range }
     }
 
-    /// Периодически читает текущие значения камеры, чтобы в автоматическом
-    /// режиме в верхней строке были видны реальные ISO, выдержка и температура.
-    private func startLiveValuePolling() {
-        guard liveValueTimer == nil else { return }
-        let timer = DispatchSource.makeTimerSource(queue: sessionQueue)
-        timer.schedule(deadline: .now() + 0.6, repeating: 0.6)
-        timer.setEventHandler { [weak self] in self?.publishLiveValues() }
-        timer.resume()
-        liveValueTimer = timer
-    }
-
-    private func stopLiveValuePolling() {
-        liveValueTimer?.cancel()
-        liveValueTimer = nil
-    }
-
-    private func publishLiveValues() {
-        guard let device = mainDevice else { return }
-        let iso = device.iso
-        let duration = device.exposureDuration.seconds
-        let temperature = Self.whiteBalanceTemperature(of: device)
-        let isCustom = device.exposureMode == .custom
-        updateOnMain {
-            if abs(self.isoValue - iso) > 1 { self.isoValue = iso }
-            if duration.isFinite, duration > 0,
-               abs(self.exposureDuration - duration) > 0.0005 {
-                self.exposureDuration = duration
-            }
-            if abs(self.whiteBalanceTemperature - temperature) > 20 {
-                self.whiteBalanceTemperature = temperature
-            }
-            if self.isExposureCustom != isCustom { self.isExposureCustom = isCustom }
-        }
-    }
-
+    /// Читает текущие значения основной камеры в интерфейс.
     /// Читает текущие значения основной камеры в интерфейс.
     private func refreshImageAdjustments() {
         guard let device = mainDevice else { return }
