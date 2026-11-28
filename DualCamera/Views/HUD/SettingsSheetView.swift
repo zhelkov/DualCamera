@@ -10,6 +10,14 @@ struct SettingsSheetView: View {
 
     @State private var hapticDiagnostics: String?
 
+    /// Версия сборки — чтобы на устройстве было видно, что установлено.
+    private static var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "—"
+        let build = info?["CFBundleVersion"] as? String ?? "—"
+        return "версия \(short) (\(build))"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             grabber
@@ -38,9 +46,14 @@ struct SettingsSheetView: View {
 
     private var heading: some View {
         HStack {
-            Text("Настройки")
-                .font(.system(size: HUDTheme.settingsTitleFontSize, weight: .semibold))
-                .foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Настройки")
+                    .font(.system(size: HUDTheme.settingsTitleFontSize, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(Self.versionText)
+                    .font(.system(size: HUDTheme.settingsHintFontSize))
+                    .foregroundStyle(HUDTheme.settingsSecondaryText)
+            }
             Spacer()
             Button {
                 dismiss()
