@@ -27,6 +27,8 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     private(set) var isCapturing = false
     /// Результат последней склейки двух снимков.
     private(set) var lastMergedPhoto: UIImage?
+    /// Метаданные последнего снимка для EXIF.
+    private(set) var lastMergedPhotoMetadata: CaptureMetadata?
     /// Результат последней записи видео (объединённый файл).
     private(set) var lastMergedVideoURL: URL?
     /// Идёт ли запись видео.
@@ -423,7 +425,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             guard let self else { return }
             Task {
                 do {
-                    let merged = try await self.captureAndMerge(elements: elements,
+                    let result = try await self.captureAndMerge(elements: elements,
                                                                 pipOffsetFraction: pipOffsetFraction,
                                                                 photoOverlayOffsetFraction: photoOverlayOffsetFraction,
                                                                 photoOverlayWidthFraction: photoOverlayWidthFraction,
@@ -435,7 +437,8 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                                                                 outputAspectRatio: aspectRatioAtCapture,
                                                                 timestamp: timestampAtCapture)
                     self.updateOnMain {
-                        self.lastMergedPhoto = merged
+                        self.lastMergedPhotoMetadata = result.metadata
+                        self.lastMergedPhoto = result.image
                         self.isCapturing = false
                     }
                 } catch {
@@ -1265,7 +1268,9 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                     let recorder = try RealtimeCompositeRecorder(url: url,
                                                                  renderSize: size,
                                                                  frameRate: settingsAtStart.frameRate,
-                                                                 audioQuality: settingsAtStart.audioQuality)
+                                                                 audioQuality: settingsAtStart.audioQuality,
+                                                                 metadata: self.captureMetadata(primaryExif: nil,
+                                                                                                isFrontPrimary: self.isCamerasSwapped))
                     self.recordingLock.lock()
                     self.realtimeRecorder = recorder
                     self.isUsingRealtimeRecorder = true
@@ -2121,7 +2126,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                                  videoFilter: VideoFilter,
                                  filterTarget: VideoFilterTarget,
                                  outputAspectRatio: CGFloat,
-                                 timestamp: Date?) async throws -> UIImage {
+                                 timestamp: Date?) async throws -> (image: UIImage, metadata: CaptureMetadata) {
         defer { clearPhotoDelegates() }
 
         // Запускаем оба захвата подряд. Вызовы возвращаются мгновенно,
@@ -2130,48 +2135,91 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         async let backData = capturePhoto(from: backPhotoOutput)
         let (front, back) = try await (frontData, backData)
 
-        guard let backImage = UIImage(data: back) else {
+        guard let backImage = UIImage(data: back.data) else {
             throw CameraError.captureFailed
         }
 
-        guard let frontImage = UIImage(data: front) else {
+        guard let frontImage = UIImage(data: front.data) else {
             throw CameraError.captureFailed
         }
 
         let mirroredFrontImage = PhotoMerger.mirrorHorizontally(frontImage)
         let primary = isCamerasSwapped ? mirroredFrontImage : backImage
         let secondary = isCamerasSwapped ? backImage : mirroredFrontImage
-        return try PhotoMerger.merge(back: primary,
-                                 front: secondary,
-                                 layout: layout,
-                                 shape: pipShape,
-                                 splitOrientation: splitOrientation,
-                                 splitRatio: splitRatio,
-                                 isSecondaryCameraVisible: isSecondaryCameraVisible,
-                                 videoFilter: videoFilter,
-                                 filterTarget: filterTarget,
-                                 outputAspectRatio: outputAspectRatio,
-                                 pipOffsetFraction: pipOffsetFraction,
-                                 photoOverlay: importedPhoto,
-                                 photoOverlayOffsetFraction: photoOverlayOffsetFraction,
-                                 photoOverlayWidthFraction: photoOverlayWidthFraction,
-                                 photoOverlayInnerScale: photoOverlayInnerScale,
-                                 photoOverlayInnerOffsetFraction: photoOverlayInnerOffsetFraction,
-                                 photoOverlayOpacity: photoOverlayOpacity,
-                                 frontExposureEV: frontNightEV,
-                                 elements: elements,
-                                 timestamp: timestamp)
+        let merged = try PhotoMerger.merge(back: primary,
+                                           front: secondary,
+                                           layout: layout,
+                                           shape: pipShape,
+                                           splitOrientation: splitOrientation,
+                                           splitRatio: splitRatio,
+                                           isSecondaryCameraVisible: isSecondaryCameraVisible,
+                                           videoFilter: videoFilter,
+                                           filterTarget: filterTarget,
+                                           outputAspectRatio: outputAspectRatio,
+                                           pipOffsetFraction: pipOffsetFraction,
+                                           photoOverlay: importedPhoto,
+                                           photoOverlayOffsetFraction: photoOverlayOffsetFraction,
+                                           photoOverlayWidthFraction: photoOverlayWidthFraction,
+                                           photoOverlayInnerScale: photoOverlayInnerScale,
+                                           photoOverlayInnerOffsetFraction: photoOverlayInnerOffsetFraction,
+                                           photoOverlayOpacity: photoOverlayOpacity,
+                                           frontExposureEV: frontNightEV,
+                                           elements: elements,
+                                           timestamp: timestamp)
+        return (merged, captureMetadata(primaryExif: back.metadata, isFrontPrimary: isCamerasSwapped))
     }
 
-    private func capturePhoto(from output: AVCapturePhotoOutput) async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
+    /// Метаданные снимка: EXIF основного кадра плюс данные устройства и геопозиция.
+    private func captureMetadata(primaryExif: [String: Any]?, isFrontPrimary: Bool) -> CaptureMetadata {
+        var metadata = CaptureMetadata()
+        if let primaryExif {
+            metadata.mergePhotoMetadata(primaryExif)
+        }
+        let mainDevice = isFrontPrimary ? frontCamera : backCamera
+        if let mainDevice {
+            metadata.lensName = cameraLensName(for: mainDevice)
+            metadata.lensModel = mainDevice.modelID
+            metadata.lensIdentifier = mainDevice.uniqueID
+            metadata.isFrontCamera = mainDevice.position == .front
+            if metadata.iso == nil { metadata.iso = Double(mainDevice.iso) }
+            if metadata.exposureDuration == nil {
+                let seconds = CMTimeGetSeconds(mainDevice.exposureDuration)
+                if seconds.isFinite, seconds > 0 { metadata.exposureDuration = seconds }
+            }
+        }
+        metadata.whiteBalanceAuto = !isWhiteBalanceManual
+        if isWhiteBalanceManual { metadata.whiteBalanceKelvin = Int(whiteBalanceTemperature.rounded()) }
+        if let location = LocationProvider.shared.location {
+            metadata.latitude = location.coordinate.latitude
+            metadata.longitude = location.coordinate.longitude
+            metadata.altitude = location.altitude
+            metadata.horizontalAccuracy = location.horizontalAccuracy
+        }
+        return metadata
+    }
+
+    /// Понятное имя модуля камеры: сверхширокоугольная, широкоугольная, телефото или фронтальная.
+    private func cameraLensName(for device: AVCaptureDevice) -> String {
+        if device.position == .front { return "Фронтальная TrueDepth" }
+        let zoom = device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
+        switch device.deviceType {
+        case .builtInUltraWideCamera: return "Сверхширокоугольная"
+        case .builtInTelephotoCamera: return "Телефото"
+        case .builtInWideAngleCamera: return zoom.isEmpty ? "Широкоугольная" : "Широкоугольная (мультикамера)"
+        default: return device.localizedName
+        }
+    }
+
+    private func capturePhoto(from output: AVCapturePhotoOutput?) async throws -> (data: Data, metadata: [String: Any]?) {
+        guard let output else { throw CameraError.captureFailed }
+        return try await withCheckedThrowingContinuation { continuation in
             let delegate = PhotoCaptureDelegate()
-            delegate.completion = { [weak self] data, error in
+            delegate.completion = { [weak self] data, metadata, error in
                 if let self {
                     self.releasePhotoDelegate(delegate)
                 }
                 if let data {
-                    continuation.resume(returning: data)
+                    continuation.resume(returning: (data, metadata))
                 } else {
                     continuation.resume(throwing: error ?? CameraError.captureFailed)
                 }

@@ -83,7 +83,8 @@ struct ContentView: View {
                 Text(camera.errorMessage ?? "")
             }
             .sheet(isPresented: mergedPhotoBinding) {
-                MergedPhotoView(photo: camera.lastMergedPhoto ?? UIImage())
+                MergedPhotoView(photo: camera.lastMergedPhoto ?? UIImage(),
+                                metadata: camera.lastMergedPhotoMetadata)
             }
             .sheet(isPresented: mergedVideoBinding) {
                 if let url = camera.lastMergedVideoURL {
@@ -163,6 +164,7 @@ struct ContentView: View {
                 UIDevice.current.beginGeneratingDeviceOrientationNotifications()
                 updateDeviceOrientation()
                 teleprompter.load(from: settings)
+                LocationProvider.shared.start()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
                 updateDeviceOrientation()
@@ -1774,6 +1776,7 @@ private struct SecondaryPreviewClip: ViewModifier {
 /// Экран результата: показывает склеенный снимок и позволяет сохранить его.
 struct MergedPhotoView: View {
     let photo: UIImage
+    var metadata: CaptureMetadata?
     @Environment(\.dismiss) private var dismiss
     @State private var saveErrorMessage: String?
 
@@ -1820,14 +1823,13 @@ struct MergedPhotoView: View {
                 }
                 return
             }
-            PHPhotoLibrary.shared().performChanges {
-                PHAssetChangeRequest.creationRequestForAsset(from: photo)
-            } completionHandler: { success, error in
-                DispatchQueue.main.async {
-                    if success {
-                        dismiss()
-                    } else {
-                        saveErrorMessage = error?.localizedDescription ?? "Не удалось сохранить фото."
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    try PhotoMetadataExporter.save(photo, metadata: metadata ?? CaptureMetadata())
+                    DispatchQueue.main.async { dismiss() }
+                } catch {
+                    DispatchQueue.main.async {
+                        saveErrorMessage = error.localizedDescription
                     }
                 }
             }

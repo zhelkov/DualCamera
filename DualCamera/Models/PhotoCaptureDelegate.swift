@@ -7,7 +7,7 @@ import AVFoundation
 final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
 
     /// Вызывается один раз по завершении обработки фото.
-    var completion: ((Data?, Error?) -> Void)?
+    var completion: ((Data?, [String: Any]?, Error?) -> Void)?
     private var isFinished = false
 
     func photoOutput(_ output: AVCapturePhotoOutput,
@@ -21,11 +21,11 @@ final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
         self.completion = nil
 
         if let error {
-            completion?(nil, error)
+            completion?(nil, nil, error)
         } else if let data = photo.fileDataRepresentation() {
-            completion?(data, nil)
+            completion?(data, photo.metadata, nil)
         } else {
-            completion?(nil, CameraError.captureFailed)
+            completion?(nil, nil, CameraError.captureFailed)
         }
     }
 }

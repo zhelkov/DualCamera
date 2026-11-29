@@ -53,7 +53,8 @@ final class RealtimeCompositeRecorder {
     init(url: URL,
          renderSize: CGSize,
          frameRate: VideoFrameRate,
-         audioQuality: AudioRecordingQuality) throws {
+         audioQuality: AudioRecordingQuality,
+         metadata: CaptureMetadata? = nil) throws {
         self.renderSize = renderSize
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let targetBitRate = Int(renderSize.width * renderSize.height
@@ -104,12 +105,16 @@ final class RealtimeCompositeRecorder {
         }
         writer.add(videoInput)
         writer.add(audioInput)
+        var metadataItems = metadata?.videoMetadataItems ?? []
         if #available(iOS 18.0, *) {
             let playbackIntent = AVMutableMetadataItem()
             playbackIntent.identifier = .quickTimeMetadataFullFrameRatePlaybackIntent
             playbackIntent.dataType = kCMMetadataBaseDataType_UInt8 as String
             playbackIntent.value = NSNumber(value: 1)
-            writer.metadata = [playbackIntent]
+            metadataItems.append(playbackIntent)
+        }
+        if !metadataItems.isEmpty {
+            writer.metadata = metadataItems
         }
         guard writer.startWriting() else {
             throw writer.error ?? CameraError.videoMergeFailed
