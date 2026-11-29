@@ -84,6 +84,9 @@ struct CaptureMetadata {
 
     var pixelWidth = 0
     var pixelHeight = 0
+    /// Подпись приложения в метаданных.
+    static let creatorIdentifier = "DualCamera"
+
     /// Штатная ориентация кадра: 1 — альбомная (горизонтальная), 6 — портретная.
     var orientationValue = 1
 
@@ -168,9 +171,7 @@ struct CaptureMetadata {
             kCGImagePropertyTIFFDateTime: exifDateString,
             kCGImagePropertyTIFFOrientation: orientationValue
         ]
-        if !hardwareIdentifier.isEmpty {
-            tiff[kCGImagePropertyTIFFImageDescription] = "\(deviceModel) (\(hardwareIdentifier))"
-        }
+        tiff[kCGImagePropertyTIFFImageDescription] = Self.creatorIdentifier
 
         var properties: [CFString: Any] = [
             kCGImagePropertyExifDictionary: exif,
@@ -220,7 +221,7 @@ struct CaptureMetadata {
         add(.commonIdentifierCreationDate, iso8601String)
         add(.commonIdentifierSoftware, software)
         add(.quickTimeMetadataMake, deviceMake)
-        add(.quickTimeMetadataModel, "\(deviceModel) (\(hardwareIdentifier))")
+        add(.quickTimeMetadataModel, Self.creatorIdentifier)
         add(.quickTimeMetadataSoftware, software)
         if let latitude, let longitude {
             let altitude = self.altitude ?? 0
@@ -274,7 +275,7 @@ struct CaptureMetadata {
     private var iso8601String: String { Self.isoFormatter.string(from: date) }
 
     /// Имя файла в стиле системного приложения: `DualCamera_20261129_185844`.
-    var fileBaseName: String { Self.fileNameFormatter.string(from: date) }
+    var fileBaseName: String { "DualCamera_" + Self.fileNameFormatter.string(from: date) }
 
     private static let fileNameFormatter: DateFormatter = {
         let formatter = DateFormatter()
