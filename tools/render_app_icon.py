@@ -32,42 +32,41 @@ def rounded_mask(size, box, radius):
     return mask
 
 
-def blur_mask(box, radius, offset, blur, opacity):
+def drop_shadow(box, radius, offset, blur, opacity):
+    """Тень фигуры: размытие альфы, сдвиг по Y и ослабление альфы."""
     layer = Image.new("L", (W, W), 0)
     draw = ImageDraw.Draw(layer)
     draw.rounded_rectangle(
-        [(box[0] + offset[0]) * SS, (box[1] + offset[1]) * SS,
-         (box[2] + offset[0]) * SS, (box[3] + offset[1]) * SS],
+        [box[0] * SS, (box[1] + offset) * SS, box[2] * SS, (box[3] + offset) * SS],
         radius=radius * SS, fill=int(255 * opacity))
     return layer.filter(ImageFilter.GaussianBlur(blur * SS))
 
 
-canvas = gradient(W, "#0B1220", "#111827").convert("RGBA")
+canvas = Image.new("RGBA", (W, W), (255, 255, 255, 255))
 
-big_box = (128, 192, 128 + 768, 192 + 640)
-pip_box = (568, 552, 568 + 280, 552 + 232)
+big_box = (212, 112, 212 + 600, 112 + 800)
+pip_box = (260, 160, 260 + 220, 160 + 220)
 
-# Мягкая тень под большим окном.
-black = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-black.putalpha(blur_mask(big_box, 56, (0, 12), 16, 0.45))
-canvas = Image.alpha_composite(canvas, black)
+# Тень большого окна — единственное, что отделяет его от белого фона.
+shadow = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+shadow.putalpha(drop_shadow(big_box, 56, 16, 22, 0.32))
+canvas = Image.alpha_composite(canvas, shadow)
 
-# Тень под окном PiP.
-pip_shadow = Image.new("RGBA", (W, W), (11, 18, 32, int(255 * 0.35)))
-canvas.paste(pip_shadow, (0, 0), rounded_mask(W, (574, 562, 854, 794), 32))
+# Тень окна PiP.
+pip_shadow = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+pip_shadow.putalpha(drop_shadow(pip_box, 28, 6, 10, 0.30))
+canvas = Image.alpha_composite(canvas, pip_shadow)
 
-# Большое окно.
+# Большое окно — вертикальный прямоугольник.
 canvas.paste(gradient(W, "#3B82F6", "#06B6D4").convert("RGBA"), (0, 0),
              rounded_mask(W, big_box, 56))
-draw = ImageDraw.Draw(canvas)
-draw.rounded_rectangle([c * SS for c in big_box], radius=56 * SS,
-                       outline=(248, 250, 252, 230), width=10 * SS)
 
-# Окно PiP внутри большого.
+# Окно PiP в левом верхнем углу большого.
 canvas.paste(gradient(W, "#FB923C", "#EA580C").convert("RGBA"), (0, 0),
-             rounded_mask(W, pip_box, 32))
+             rounded_mask(W, pip_box, 28))
+
 draw = ImageDraw.Draw(canvas)
-draw.rounded_rectangle([c * SS for c in pip_box], radius=32 * SS,
+draw.rounded_rectangle([c * SS for c in pip_box], radius=28 * SS,
                        outline=(255, 255, 255, 255), width=12 * SS)
 
 icon = canvas.convert("RGB").resize((SIZE, SIZE), Image.LANCZOS)
