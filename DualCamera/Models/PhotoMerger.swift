@@ -5,11 +5,20 @@ import CoreImage
 enum PhotoMerger {
     private static let filterContext = CIContext(options: [.cacheIntermediates: false])
 
+    /// Формат рендера: 1 точка = 1 пиксель, иначе UIKit умножает размеры на масштаб экрана
+    /// и в файл попадает «раздутое» разрешение без реальных деталей.
+    private static var pixelFormat: UIGraphicsImageRendererFormat {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return format
+    }
+
     /// Mirrors a captured front-camera image while preserving its displayed orientation.
     static func mirrorHorizontally(_ image: UIImage) -> UIImage {
         let image = normalized(image)
         let size = image.size
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let renderer = UIGraphicsImageRenderer(size: size, format: pixelFormat)
         return renderer.image { context in
             context.cgContext.translateBy(x: size.width, y: 0)
             context.cgContext.scaleBy(x: -1, y: 1)
@@ -139,9 +148,7 @@ enum PhotoMerger {
                               y: (sourceSize.height - cropSize.height) / 2,
                               width: cropSize.width,
                               height: cropSize.height)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = image.scale
-        let renderer = UIGraphicsImageRenderer(size: cropSize, format: format)
+        let renderer = UIGraphicsImageRenderer(size: cropSize, format: pixelFormat)
         return renderer.image { _ in
             image.draw(in: CGRect(x: -cropRect.minX, y: -cropRect.minY,
                                   width: sourceSize.width, height: sourceSize.height))
@@ -151,7 +158,7 @@ enum PhotoMerger {
     /// Накладывает прозрачное изображение рисунка поверх снимка.
     private static func overlay(_ overlay: UIImage, on image: UIImage) -> UIImage {
         let size = image.size
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let renderer = UIGraphicsImageRenderer(size: size, format: pixelFormat)
         return renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: size))
             overlay.draw(in: CGRect(origin: .zero, size: size))
@@ -188,7 +195,7 @@ enum PhotoMerger {
                            y: target.midY + shiftY - drawSize.height / 2,
                            width: drawSize.width,
                            height: drawSize.height)
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let renderer = UIGraphicsImageRenderer(size: size, format: pixelFormat)
         return renderer.image { context in
             image.draw(in: CGRect(origin: .zero, size: size))
             context.cgContext.saveGState()
@@ -214,7 +221,7 @@ enum PhotoMerger {
 
         let scale = image.scale
         let size = CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale)
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let renderer = UIGraphicsImageRenderer(size: size, format: pixelFormat)
         return renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: size))
         }
@@ -231,7 +238,7 @@ enum PhotoMerger {
         let primaryRect = CGRect(x: 0, y: 0, width: width, height: primaryHeight)
         let secondaryRect = CGRect(x: 0, y: primaryHeight, width: width, height: secondaryHeight)
 
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let renderer = UIGraphicsImageRenderer(size: size, format: pixelFormat)
         return renderer.image { _ in
             back.draw(in: aspectFillRect(image: back, in: primaryRect))
             front.draw(in: aspectFillRect(image: front, in: secondaryRect))
@@ -249,7 +256,7 @@ enum PhotoMerger {
         let primaryRect = CGRect(x: 0, y: 0, width: primaryWidth, height: height)
         let secondaryRect = CGRect(x: primaryWidth, y: 0, width: secondaryWidth, height: height)
 
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let renderer = UIGraphicsImageRenderer(size: size, format: pixelFormat)
         return renderer.image { _ in
             back.draw(in: aspectFillRect(image: back, in: primaryRect))
             front.draw(in: aspectFillRect(image: front, in: secondaryRect))
@@ -269,7 +276,7 @@ enum PhotoMerger {
                                          pipOffsetFraction: CGSize,
                                          pipWidthFraction: CGFloat) -> UIImage {
         let size = back.size
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let renderer = UIGraphicsImageRenderer(size: size, format: pixelFormat)
         return renderer.image { ctx in
             back.draw(in: CGRect(origin: .zero, size: size))
 
@@ -301,7 +308,7 @@ enum PhotoMerger {
     /// Поворот картинки на 90° по часовой стрелке.
     private static func rotatedQuarterTurn(_ image: UIImage) -> UIImage {
         let target = CGSize(width: image.size.height, height: image.size.width)
-        let renderer = UIGraphicsImageRenderer(size: target)
+        let renderer = UIGraphicsImageRenderer(size: target, format: pixelFormat)
         return renderer.image { context in
             let cg = context.cgContext
             cg.translateBy(x: target.width / 2, y: target.height / 2)

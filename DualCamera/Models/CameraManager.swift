@@ -1713,6 +1713,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         // 6. Вручную соединяем входы с фото-выходами.
         try connect(backDeviceInput, to: backPhotoOutput, mirrored: false)
         try connect(frontDeviceInput, to: frontPhotoOutput, mirrored: true)
+        configurePhotoQuality(back: back, front: front)
 
         // 7. Вручную соединяем входы с видео-выходами.
         try connect(backDeviceInput, to: backMovieOutput, camera: .back, mirrored: false)
@@ -2018,6 +2019,27 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         return bestFormat
     }
 
+    /// Просит максимальное разрешение фото, доступное активному формату.
+    /// Без этого фото выходит в разрешении видеопотока (например, 1080p).
+    private func configurePhotoQuality(back: AVCaptureDevice, front: AVCaptureDevice) {
+        backPhotoOutput.maxPhotoQualityPrioritization = .quality
+        frontPhotoOutput.maxPhotoQualityPrioritization = .quality
+        if let dimensions = Self.largestPhotoDimensions(for: back) {
+            backPhotoOutput.maxPhotoDimensions = dimensions
+        }
+        if let dimensions = Self.largestPhotoDimensions(for: front) {
+            frontPhotoOutput.maxPhotoDimensions = dimensions
+        }
+    }
+
+    private static func largestPhotoDimensions(for device: AVCaptureDevice) -> CMVideoDimensions? {
+        let candidates = device.activeFormat.supportedMaxPhotoDimensions
+        guard let best = candidates.max(by: {
+            Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height)
+        }) else { return nil }
+        return best.width > 0 && best.height > 0 ? best : nil
+    }
+
     private func applyStabilization(_ enabled: Bool) {
         let connections: [AVCaptureConnection?] = [
             backPreviewLayer.connection,
@@ -2177,16 +2199,23 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         }
         let mainDevice = isFrontPrimary ? frontCamera : backCamera
         if let mainDevice {
-            metadata.lensName = cameraLensName(for: mainDevice)
-            metadata.lensModel = mainDevice.modelID
-            metadata.lensIdentifier = mainDevice.uniqueID
+            metadata.lensName = Self.cameraLensName(for: mainDevice)
             metadata.isFrontCamera = mainDevice.position == .front
             if metadata.iso == nil { metadata.iso = Double(mainDevice.iso) }
             if metadata.exposureDuration == nil {
                 let seconds = CMTimeGetSeconds(mainDevice.exposureDuration)
                 if seconds.isFinite, seconds > 0 { metadata.exposureDuration = seconds }
             }
+            // Если EXIF не принёс фокусное, пересчитываем 35-мм эквивалент по углу обзора.
+            if metadata.focalLength35mm == nil {
+                let fov = mainDevice.activeFormat.videoFieldOfView
+                if fov > 0 {
+                    let equivalent = 18 / tan(fov / 2 * .pi / 180)
+                    metadata.focalLength35mm = Double(equivalent.rounded())
+                }
+            }
         }
+        metadata.lensModel = metadata.lensDescription
         metadata.whiteBalanceAuto = !isWhiteBalanceManual
         if isWhiteBalanceManual { metadata.whiteBalanceKelvin = Int(whiteBalanceTemperature.rounded()) }
         if let location = LocationProvider.shared.location {
@@ -2199,14 +2228,13 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     }
 
     /// Понятное имя модуля камеры: сверхширокоугольная, широкоугольная, телефото или фронтальная.
-    private func cameraLensName(for device: AVCaptureDevice) -> String {
-        if device.position == .front { return "Фронтальная TrueDepth" }
-        let zoom = device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
+    static func cameraLensName(for device: AVCaptureDevice) -> String {
+        if device.position == .front { return "Фронтальная камера" }
         switch device.deviceType {
-        case .builtInUltraWideCamera: return "Сверхширокоугольная"
-        case .builtInTelephotoCamera: return "Телефото"
-        case .builtInWideAngleCamera: return zoom.isEmpty ? "Широкоугольная" : "Широкоугольная (мультикамера)"
-        default: return device.localizedName
+        case .builtInUltraWideCamera: return "Сверхширокоугольная камера"
+        case .builtInTelephotoCamera: return "Телефотокамера"
+        case .builtInWideAngleCamera: return "Широкоугольная камера"
+        default: return "Камера"
         }
     }
 
@@ -2225,7 +2253,13 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                 }
             }
             retainPhotoDelegate(delegate)
-            output.capturePhoto(with: AVCapturePhotoSettings(), delegate: delegate)
+            let settings = AVCapturePhotoSettings()
+            settings.photoQualityPrioritization = .quality
+            let maxDimensions = output.maxPhotoDimensions
+            if maxDimensions.width > 0, maxDimensions.height > 0 {
+                settings.maxPhotoDimensions = maxDimensions
+            }
+            output.capturePhoto(with: settings, delegate: delegate)
         }
     }
 

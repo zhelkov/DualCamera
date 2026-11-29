@@ -66,9 +66,10 @@ struct CaptureMetadata {
     var hardwareIdentifier = DeviceHardware.identifier
     var software = DeviceHardware.softwareVersion
 
+    /// Имя модуля: «Широкоугольная камера», «Телефотокамера» и т. п.
     var lensName = ""
+    /// Строка в стиле приложения «Камера»: «Широкоугольная камера — 26 мм ƒ1.6».
     var lensModel = ""
-    var lensIdentifier = ""
 
     var iso: Double?
     var exposureDuration: Double?
@@ -85,6 +86,24 @@ struct CaptureMetadata {
     var pixelHeight = 0
     /// Штатная ориентация кадра: 1 — альбомная (горизонтальная), 6 — портретная.
     var orientationValue = 1
+
+    /// Подпись модуля в стиле приложения «Камера».
+    var lensDescription: String {
+        var text = lensName.isEmpty ? "Камера" : lensName
+        var tail: [String] = []
+        if let focalLength35mm {
+            tail.append("\(Int(focalLength35mm.rounded())) мм")
+        } else if let focalLength {
+            tail.append(String(format: "%.1f мм", focalLength))
+        }
+        if let aperture {
+            tail.append(String(format: "ƒ%.1f", aperture))
+        }
+        if !tail.isEmpty {
+            text += " — " + tail.joined(separator: " ")
+        }
+        return text
+    }
 
     /// Собирает метаданные из EXIF-словаря захваченного кадра (`AVCapturePhoto.metadata`).
     mutating func mergePhotoMetadata(_ metadata: [String: Any]) {
@@ -141,16 +160,16 @@ struct CaptureMetadata {
         if let focalLength { exif[kCGImagePropertyExifFocalLength] = focalLength }
         if let focalLength35mm { exif[kCGImagePropertyExifFocalLenIn35mmFilm] = Int(focalLength35mm.rounded()) }
         if !lensModel.isEmpty { exif[kCGImagePropertyExifLensModel] = lensModel }
-        if !lensIdentifier.isEmpty { exif[kCGImagePropertyExifBodySerialNumber] = lensIdentifier }
 
         var tiff: [CFString: Any] = [
             kCGImagePropertyTIFFMake: deviceMake,
             kCGImagePropertyTIFFModel: deviceModel,
             kCGImagePropertyTIFFSoftware: software,
-            kCGImagePropertyTIFFDateTime: exifDateString
+            kCGImagePropertyTIFFDateTime: exifDateString,
+            kCGImagePropertyTIFFOrientation: orientationValue
         ]
         if !hardwareIdentifier.isEmpty {
-            tiff[kCGImagePropertyTIFFImageDescription] = hardwareIdentifier
+            tiff[kCGImagePropertyTIFFImageDescription] = "\(deviceModel) (\(hardwareIdentifier))"
         }
 
         var properties: [CFString: Any] = [
@@ -253,6 +272,17 @@ struct CaptureMetadata {
     private var gpsDateString: String { Self.gpsDateFormatter.string(from: date) }
     private var isoTimeString: String { Self.gpsTimeFormatter.string(from: date) }
     private var iso8601String: String { Self.isoFormatter.string(from: date) }
+
+    /// Имя файла в стиле системного приложения: `DualCamera_20261129_185844`.
+    var fileBaseName: String { Self.fileNameFormatter.string(from: date) }
+
+    private static let fileNameFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        return formatter
+    }()
 }
 
 /// Потокобезопасный доступ к последней геопозиции устройства.
@@ -308,15 +338,15 @@ enum PhotoMetadataExporter {
     }
 
     static func save(_ image: UIImage, metadata: CaptureMetadata) throws {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("capture-\(UUID().uuidString).jpg")
-        defer { try? FileManager.default.removeItem(at: url) }
-
         var snapshot = metadata
-        snapshot.pixelWidth = Int(image.size.width * image.scale)
-        snapshot.pixelHeight = Int(image.size.height * image.scale)
+        snapshot.pixelWidth = image.cgImage?.width ?? Int(image.size.width * image.scale)
+        snapshot.pixelHeight = image.cgImage?.height ?? Int(image.size.height * image.scale)
         // Пиксели снимка уже развёрнуты по штатной ориентации.
         snapshot.orientationValue = 1
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(snapshot.fileBaseName).jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
 
         guard let data = image.jpegData(compressionQuality: 0.96),
               let source = CGImageSourceCreateWithData(data as CFData, nil),
