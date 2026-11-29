@@ -176,6 +176,7 @@ enum HUDTheme {
     static let teleprompterDefaultFontSize: CGFloat = 22
     static let teleprompterMinimumFontSize: CGFloat = 14
     static let teleprompterMaximumFontSize: CGFloat = 56
+    static let teleprompterFontStep: CGFloat = 2
     static let teleprompterDefaultOpacity: Double = 0.9
     static let teleprompterMinimumOpacity: Double = 0.15
     static let teleprompterMaximumOpacity: Double = 1

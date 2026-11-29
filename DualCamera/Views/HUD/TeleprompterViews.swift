@@ -277,10 +277,15 @@ struct TeleprompterRemoteView: View {
     let hapticsEnabled: Bool
     let onEdit: () -> Void
     let onPersist: () -> Void
+    @Binding var center: CGPoint?
+    let containerSize: CGSize
+    let field: CGRect
+    let defaultCenter: CGPoint
 
     @State private var knobTranslation: CGSize = .zero
     @State private var lastDragTranslation: CGSize = .zero
     @State private var lineAccumulator: CGFloat = 0
+    @State private var panelDragBase: CGPoint?
 
     var body: some View {
         ZStack {
@@ -290,11 +295,15 @@ struct TeleprompterRemoteView: View {
                     RoundedRectangle(cornerRadius: HUDTheme.panelCornerRadius)
                         .stroke(Color.white.opacity(0.13), lineWidth: 1)
                 }
+                .contentShape(RoundedRectangle(cornerRadius: HUDTheme.panelCornerRadius))
+                .gesture(panelDrag)
 
             axes
             arrowHints
             dotsButton
             resetButton
+            decreaseFontButton
+            increaseFontButton
             knob
         }
         .frame(width: size.width, height: size.height)
@@ -310,11 +319,11 @@ struct TeleprompterRemoteView: View {
             Rectangle()
                 .fill(Color.white.opacity(0.16))
                 .frame(width: 1, height: size.height - HUDTheme.teleprompterRemoteAxisInset * 2)
-                .position(center)
+                .position(panelCenter)
             Rectangle()
                 .fill(Color.white.opacity(0.16))
                 .frame(width: size.width - HUDTheme.teleprompterRemoteAxisInset * 2, height: 1)
-                .position(center)
+                .position(panelCenter)
         }
         .allowsHitTesting(false)
     }
@@ -324,19 +333,19 @@ struct TeleprompterRemoteView: View {
             Image(systemName: "chevron.up")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(HUDTheme.primaryIcon)
-                .position(x: center.x, y: HUDTheme.teleprompterRemoteAxisInset + 2)
+                .position(x: panelCenter.x, y: HUDTheme.teleprompterRemoteAxisInset + 2)
             Image(systemName: "chevron.down")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(HUDTheme.primaryIcon)
-                .position(x: center.x, y: size.height - HUDTheme.teleprompterRemoteAxisInset - 2)
+                .position(x: panelCenter.x, y: size.height - HUDTheme.teleprompterRemoteAxisInset - 2)
             Image(systemName: "chevron.left.2")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(HUDTheme.primaryIcon)
-                .position(x: HUDTheme.teleprompterRemoteAxisInset + 2, y: center.y)
+                .position(x: HUDTheme.teleprompterRemoteAxisInset + 2, y: panelCenter.y)
             Image(systemName: "chevron.right.2")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(HUDTheme.primaryIcon)
-                .position(x: size.width - HUDTheme.teleprompterRemoteAxisInset - 2, y: center.y)
+                .position(x: size.width - HUDTheme.teleprompterRemoteAxisInset - 2, y: panelCenter.y)
         }
         .allowsHitTesting(false)
     }
@@ -385,8 +394,80 @@ struct TeleprompterRemoteView: View {
         .accessibilityLabel("Вернуть текст в начало")
     }
 
-    private var knob: some View {
-        Circle()
+    /// Уменьшение текста: крупная «А» и меньшая «А».
+    private var decreaseFontButton: some View {
+        Button {
+            changeFontSize(by: -HUDTheme.teleprompterFontStep)
+        } label: {
+            HStack(spacing: 1) {
+                Text(verbatim: "А").font(.system(size: 13, weight: .bold))
+                Text(verbatim: "А").font(.system(size: 9, weight: .bold))
+            }
+            .foregroundStyle(HUDTheme.primaryIcon)
+            .frame(width: HUDTheme.teleprompterRemoteCornerHitSize,
+                   height: HUDTheme.teleprompterRemoteCornerHitSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .position(x: HUDTheme.teleprompterRemoteCornerInset + HUDTheme.teleprompterRemoteCornerHitSize / 2,
+                  y: size.height - HUDTheme.teleprompterRemoteCornerInset - HUDTheme.teleprompterRemoteCornerHitSize / 2)
+        .accessibilityLabel("Уменьшить текст")
+    }
+
+    /// Увеличение текста: меньшая «А» и крупная «А».
+    private var increaseFontButton: some View {
+        Button {
+            changeFontSize(by: HUDTheme.teleprompterFontStep)
+        } label: {
+            HStack(spacing: 1) {
+                Text(verbatim: "А").font(.system(size: 9, weight: .bold))
+                Text(verbatim: "А").font(.system(size: 13, weight: .bold))
+            }
+            .foregroundStyle(HUDTheme.primaryIcon)
+            .frame(width: HUDTheme.teleprompterRemoteCornerHitSize,
+                   height: HUDTheme.teleprompterRemoteCornerHitSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .position(x: size.width - HUDTheme.teleprompterRemoteCornerInset - HUDTheme.teleprompterRemoteCornerHitSize / 2,
+                  y: size.height - HUDTheme.teleprompterRemoteCornerInset - HUDTheme.teleprompterRemoteCornerHitSize / 2)
+        .accessibilityLabel("Увеличить текст")
+    }
+
+    private func changeFontSize(by delta: CGFloat) {
+        playHaptic()
+        controller.fontSize = min(max(controller.fontSize + delta,
+                                      HUDTheme.teleprompterMinimumFontSize),
+                                  HUDTheme.teleprompterMaximumFontSize)
+        onPersist()
+    }
+
+    private var panelDrag: some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { value in
+                guard containerSize.width > 0, containerSize.height > 0 else { return }
+                let base: CGPoint
+                if let panelDragBase {
+                    base = panelDragBase
+                } else {
+                    let start = center.map {
+                        CGPoint(x: $0.x * containerSize.width, y: $0.y * containerSize.height)
+                    } ?? defaultCenter
+                    panelDragBase = start
+                    base = start
+                }
+                let halfWidth = size.width / 2
+                let halfHeight = size.height / 2
+                let x = min(max(base.x + value.translation.width, field.minX + halfWidth),
+                            field.maxX - halfWidth)
+                let y = min(max(base.y + value.translation.height, field.minY + halfHeight),
+                            field.maxY - halfHeight)
+                center = CGPoint(x: x / containerSize.width, y: y / containerSize.height)
+            }
+            .onEnded { _ in panelDragBase = nil }
+    }
+
+    private var knob: some View {        Circle()
             .fill(HUDTheme.yellow)
             .frame(width: HUDTheme.teleprompterKnobSize, height: HUDTheme.teleprompterKnobSize)
             .overlay {
@@ -400,7 +481,7 @@ struct TeleprompterRemoteView: View {
             }
             .shadow(color: .black.opacity(0.45), radius: 8, x: 0, y: 4)
             .offset(knobTranslation)
-            .position(center)
+            .position(panelCenter)
             .gesture(knobDrag)
             .accessibilityLabel(controller.isPlaying ? "Пауза телесуфлёра" : "Запустить телесуфлёр")
     }

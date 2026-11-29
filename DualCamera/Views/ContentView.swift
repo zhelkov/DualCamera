@@ -70,6 +70,8 @@ struct ContentView: View {
     @State private var selectedMediaItems: [PhotosPickerItem] = []
     @State private var teleprompter = TeleprompterController()
     @State private var teleprompterDragBase: CGPoint?
+    @State private var teleprompterRemoteCenter: CGPoint?
+    @State private var keyboardHeight: CGFloat = 0
 
     var body: some View { presentedCameraView }
 
@@ -219,6 +221,14 @@ struct ContentView: View {
                 guard !enabled else { return }
                 teleprompter.stop()
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                let screenHeight = UIScreen.main.bounds.height
+                keyboardHeight = max(0, screenHeight - frame.minY)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keyboardHeight = 0
+            }
             .onChange(of: camera.isRecording) { _, recording in
                 Haptics.audioCanBeReleased = !recording
                 // Аудиосессия записи глушит мотор: пересоздаём движок
@@ -323,23 +333,29 @@ struct ContentView: View {
                 Color.clear
 
                 if settings.teleprompterEnabled {
+                    TeleprompterDisplayView(controller: teleprompter, size: blockSize)
+                        .frame(width: blockSize.width, height: blockSize.height)
+                        .position(effectiveDisplayCenter(isEditing: teleprompter.isEditorVisible,
+                                                          field: field,
+                                                          blockSize: blockSize,
+                                                          stored: displayCenter))
+                        .gesture(teleprompterDisplayDrag(containerSize: geometry.size,
+                                                         field: field,
+                                                         blockSize: blockSize))
+                        .transition(.opacity)
+
                     if teleprompter.isEditorVisible {
+                        // Редактор ниже блока демонстрации, чтобы видеть правки в тексте.
                         TeleprompterEditorView(controller: teleprompter,
                                                hapticsEnabled: settings.hapticsEnabled,
                                                onConfirm: confirmTeleprompterEditing,
                                                onClose: closeTeleprompter)
                             .padding(.horizontal, HUDTheme.teleprompterSideInset)
-                            .padding(.top, topStripHeight + HUDTheme.teleprompterEditorTopInset)
+                            .padding(.bottom, max(keyboardHeight, HUDTheme.bottomStripMinimumHeight)
+                                     + HUDTheme.teleprompterEditorTopInset)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                             .transition(.opacity)
                     } else {
-                        TeleprompterDisplayView(controller: teleprompter, size: blockSize)
-                            .frame(width: blockSize.width, height: blockSize.height)
-                            .position(displayCenter)
-                            .gesture(teleprompterDisplayDrag(containerSize: geometry.size,
-                                                             field: field,
-                                                             blockSize: blockSize))
-                            .transition(.opacity)
-
                         TeleprompterRemoteView(controller: teleprompter,
                                                size: remoteSize,
                                                hapticsEnabled: settings.hapticsEnabled,
@@ -348,9 +364,15 @@ struct ContentView: View {
                                                        teleprompter.isEditorVisible = true
                                                    }
                                                },
-                                               onPersist: persistTeleprompter)
-                            .position(x: field.maxX - HUDTheme.teleprompterSideInset - remoteSize.width / 2,
-                                      y: field.maxY - HUDTheme.teleprompterSideInset - remoteSize.height / 2)
+                                               onPersist: persistTeleprompter,
+                                               center: $teleprompterRemoteCenter,
+                                               containerSize: geometry.size,
+                                               field: field,
+                                               defaultCenter: teleprompterRemoteDefaultCenter(in: field,
+                                                                                               remoteSize: remoteSize))
+                            .position(remoteCenter(in: field,
+                                                   remoteSize: remoteSize,
+                                                   containerSize: geometry.size))
                             .transition(.opacity)
                     }
                 }
@@ -359,6 +381,29 @@ struct ContentView: View {
         }
         .ignoresSafeArea()
         .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+    private func teleprompterRemoteDefaultCenter(in field: CGRect, remoteSize: CGSize) -> CGPoint {
+        CGPoint(x: field.maxX - HUDTheme.teleprompterSideInset - remoteSize.width / 2,
+                y: field.maxY - HUDTheme.teleprompterSideInset - remoteSize.height / 2)
+    }
+
+    private func remoteCenter(in field: CGRect, remoteSize: CGSize, containerSize: CGSize) -> CGPoint {
+        guard let stored = teleprompterRemoteCenter,
+              containerSize.width > 0, containerSize.height > 0 else {
+            return teleprompterRemoteDefaultCenter(in: field, remoteSize: remoteSize)
+        }
+        return CGPoint(x: stored.x * containerSize.width, y: stored.y * containerSize.height)
+    }
+
+    /// Пока открыт редактор, блок демонстрации прижат к верху поля кадра.
+    private func effectiveDisplayCenter(isEditing: Bool,
+                                        field: CGRect,
+                                        blockSize: CGSize,
+                                        stored: CGPoint) -> CGPoint {
+        guard isEditing else { return stored }
+        return CGPoint(x: field.midX,
+                       y: field.minY + HUDTheme.teleprompterEditorTopInset + blockSize.height / 2)
     }
 
     private func teleprompterDisplayDrag(containerSize: CGSize,
