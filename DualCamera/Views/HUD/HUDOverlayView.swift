@@ -13,6 +13,7 @@ struct HUDOverlayView: View {
     let captureBar: CaptureBarView
     let zoomControls: AnyView
     let drawingPalette: AnyView
+    let teleprompterButton: AnyView
 
     private var topStripHeight: CGFloat {
         max(HUDTheme.topStripMinimumHeight, safeTop + HUDTheme.topSafeAreaAddition)
@@ -38,6 +39,11 @@ struct HUDOverlayView: View {
 
             settingsButton
                 .position(x: size.width - HUDTheme.settingsRightInset - HUDTheme.settingsButtonSize / 2,
+                          y: max(HUDTheme.settingsTopMinimum, safeTop + HUDTheme.settingsTopInset)
+                            + HUDTheme.settingsButtonSize / 2)
+
+            teleprompterButton
+                .position(x: HUDTheme.settingsRightInset + HUDTheme.settingsButtonSize / 2,
                           y: max(HUDTheme.settingsTopMinimum, safeTop + HUDTheme.settingsTopInset)
                             + HUDTheme.settingsButtonSize / 2)
 

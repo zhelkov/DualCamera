@@ -163,12 +163,43 @@ enum HUDTheme {
     static let cameraOverlayHorizontalPadding: CGFloat = 9
     static let cameraOverlayVerticalPadding: CGFloat = 5
     static let cameraDateTimeBottomInset: CGFloat = 168
-    static let teleprompterFontSize: CGFloat = 15
-    static let teleprompterPreviewLineLimit: Int = 5
-    static let teleprompterWidthFraction: CGFloat = 0.72
-    static let teleprompterTopMinimum: CGFloat = 52
-    static let teleprompterTopInset: CGFloat = 8
-    static let teleprompterYOffset: CGFloat = 16
+
+    // MARK: Телесуфлёр
+    static let teleprompterIconSize: CGFloat = 21
+    static let teleprompterSideInset: CGFloat = 14
+    /// Высота блока демонстрации — доля высоты поля кадра.
+    static let teleprompterHeightFraction: CGFloat = 0.25
+    static let teleprompterPanelCornerRadius: CGFloat = 14
+    static let teleprompterInnerPadding: CGFloat = 12
+    static let teleprompterBackgroundOpacity: Double = 0.55
+    static let teleprompterLineHeightFactor: CGFloat = 1.35
+    static let teleprompterDefaultFontSize: CGFloat = 22
+    static let teleprompterMinimumFontSize: CGFloat = 14
+    static let teleprompterMaximumFontSize: CGFloat = 56
+    static let teleprompterDefaultOpacity: Double = 0.9
+    static let teleprompterMinimumOpacity: Double = 0.15
+    static let teleprompterMaximumOpacity: Double = 1
+    static let teleprompterDefaultSpeed: Double = 40
+    static let teleprompterMinimumSpeed: Double = 6
+    static let teleprompterMaximumSpeed: Double = 220
+    /// Прирост скорости (точек в секунду) на одну точку горизонтального хода кнопки.
+    static let teleprompterSpeedPerPoint: Double = 0.8
+    /// Ход пальца, после которого текст сдвигается ровно на одну строку.
+    static let teleprompterLineScrollStep: CGFloat = 22
+    static let teleprompterTapMovementThreshold: CGFloat = 6
+    static let teleprompterEditorTextHeight: CGFloat = 104
+    static let teleprompterEditorFontSize: CGFloat = 15
+    static let teleprompterEditorSpacing: CGFloat = 8
+    static let teleprompterSliderTitleWidth: CGFloat = 84
+    static let teleprompterColorSampleSize: CGFloat = 28
+    static let teleprompterKnobSize: CGFloat = 50
+    static let teleprompterKnobIconSize: CGFloat = 18
+    static let teleprompterKnobTravel: CGFloat = 16
+    static let teleprompterEditorTopInset: CGFloat = 8
+    static let teleprompterRemoteWidthFraction: CGFloat = 0.3
+    static let teleprompterRemoteAxisInset: CGFloat = 26
+    static let teleprompterRemoteCornerInset: CGFloat = 4
+    static let teleprompterRemoteCornerHitSize: CGFloat = 26
     static let frontLightOverlayOpacity: CGFloat = 0.92
     static let frontLightTransitionDuration: TimeInterval = 0.18
     static let pointerMarkerSize: CGFloat = 52

@@ -124,6 +124,10 @@ final class CameraSettings {
     var stabilizationEnabled: Bool { didSet { defaults.set(stabilizationEnabled, forKey: Key.stabilization) } }
     var teleprompterEnabled: Bool { didSet { defaults.set(teleprompterEnabled, forKey: Key.teleprompter) } }
     var teleprompterText: String { didSet { defaults.set(teleprompterText, forKey: Key.teleprompterText) } }
+    var teleprompterFontSize: Double { didSet { defaults.set(teleprompterFontSize, forKey: Key.teleprompterFontSize) } }
+    var teleprompterColor: String { didSet { defaults.set(teleprompterColor, forKey: Key.teleprompterColor) } }
+    var teleprompterOpacity: Double { didSet { defaults.set(teleprompterOpacity, forKey: Key.teleprompterOpacity) } }
+    var teleprompterSpeed: Double { didSet { defaults.set(teleprompterSpeed, forKey: Key.teleprompterSpeed) } }
     var dateTimeEnabled: Bool { didSet { defaults.set(dateTimeEnabled, forKey: Key.dateTime) } }
     var gridEnabled: Bool { didSet { defaults.set(gridEnabled, forKey: Key.grid) } }
     var hapticsEnabled: Bool { didSet { defaults.set(hapticsEnabled, forKey: Key.haptics) } }
@@ -138,6 +142,13 @@ final class CameraSettings {
         stabilizationEnabled = defaults.object(forKey: Key.stabilization) as? Bool ?? true
         teleprompterEnabled = defaults.bool(forKey: Key.teleprompter)
         teleprompterText = defaults.string(forKey: Key.teleprompterText) ?? ""
+        teleprompterFontSize = defaults.object(forKey: Key.teleprompterFontSize) as? Double
+            ?? Double(HUDTheme.teleprompterDefaultFontSize)
+        teleprompterColor = defaults.string(forKey: Key.teleprompterColor) ?? TeleprompterColor.white.rawValue
+        teleprompterOpacity = defaults.object(forKey: Key.teleprompterOpacity) as? Double
+            ?? HUDTheme.teleprompterDefaultOpacity
+        teleprompterSpeed = defaults.object(forKey: Key.teleprompterSpeed) as? Double
+            ?? HUDTheme.teleprompterDefaultSpeed
         dateTimeEnabled = defaults.bool(forKey: Key.dateTime)
         gridEnabled = defaults.bool(forKey: Key.grid)
         hapticsEnabled = defaults.object(forKey: Key.haptics) as? Bool ?? true

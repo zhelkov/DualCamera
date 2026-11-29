@@ -68,6 +68,8 @@ struct ContentView: View {
     @State private var isFocusLockTriggered = false
     @State private var drawing = DrawingEngine()
     @State private var selectedMediaItems: [PhotosPickerItem] = []
+    @State private var teleprompter = TeleprompterController()
+    @State private var teleprompterDragBase: CGPoint?
 
     var body: some View { presentedCameraView }
 
@@ -158,6 +160,7 @@ struct ContentView: View {
                 Haptics.prepare()
                 UIDevice.current.beginGeneratingDeviceOrientationNotifications()
                 updateDeviceOrientation()
+                teleprompter.load(from: settings)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
                 updateDeviceOrientation()
@@ -212,6 +215,10 @@ struct ContentView: View {
             .onChange(of: settings.systemVibrationEnabled) { _, enabled in
                 Haptics.preferSystemVibration = enabled
             }
+            .onChange(of: settings.teleprompterEnabled) { _, enabled in
+                guard !enabled else { return }
+                teleprompter.stop()
+            }
             .onChange(of: camera.isRecording) { _, recording in
                 Haptics.audioCanBeReleased = !recording
                 // Аудиосессия записи глушит мотор: пересоздаём движок
@@ -235,6 +242,7 @@ struct ContentView: View {
             pointerMarkerOverlay
             countdownOverlay
             controls
+            teleprompterScene
         }
     }
 
@@ -287,34 +295,138 @@ struct ContentView: View {
                             .allowsHitTesting(false)
                     }
                 }
-
-                if settings.teleprompterEnabled {
-                    Text(settings.teleprompterText.isEmpty
-                         ? "Текст телесуфлёра"
-                         : settings.teleprompterText)
-                        .font(.system(size: HUDTheme.teleprompterFontSize, weight: .medium))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(HUDTheme.teleprompterPreviewLineLimit)
-                        .padding(HUDTheme.cameraOverlayHorizontalPadding)
-                        .frame(maxWidth: geometry.size.width * HUDTheme.teleprompterWidthFraction)
-                        .background(Color.black.opacity(0.48),
-                                    in: RoundedRectangle(cornerRadius: HUDTheme.settingsTextFieldCornerRadius))
-                        .position(x: previewRect.midX,
-                                  y: max(previewRect.minY + HUDTheme.teleprompterTopMinimum,
-                                         geometry.safeAreaInsets.top + HUDTheme.teleprompterTopInset)
-                                    + HUDTheme.teleprompterYOffset)
-                        .allowsHitTesting(false)
-                }
-            }
-        }
+            }        }
         .ignoresSafeArea()
         .accessibilityElement(children: .contain)
         .allowsHitTesting(false)
     }
 
-    private var pointerMarkerOverlay: some View {
+    /// Телесуфлёр: блок демонстрации, пульт управления и блок ввода текста.
+    private var teleprompterScene: some View {
         GeometryReader { geometry in
+            let topStripHeight = max(HUDTheme.topStripMinimumHeight,
+                                     geometry.safeAreaInsets.top + HUDTheme.topSafeAreaAddition)
+            let field = CGRect(x: 0,
+                               y: topStripHeight,
+                               width: geometry.size.width,
+                               height: max(0, geometry.size.height - topStripHeight - HUDTheme.bottomStripMinimumHeight))
+            let blockSize = CGSize(width: max(0, geometry.size.width - 2 * HUDTheme.teleprompterSideInset),
+                                   height: max(0, field.height * HUDTheme.teleprompterHeightFraction))
+            let remoteSize = Self.pipSize(for: .rectangle,
+                                          in: field.size,
+                                          widthFraction: HUDTheme.teleprompterRemoteWidthFraction)
+            let displayCenter = teleprompter.displayCenter.map {
+                CGPoint(x: $0.x * geometry.size.width, y: $0.y * geometry.size.height)
+            } ?? CGPoint(x: field.midX, y: field.midY)
+
+            ZStack(alignment: .top) {
+                Color.clear
+
+                if settings.teleprompterEnabled {
+                    if teleprompter.isEditorVisible {
+                        TeleprompterEditorView(controller: teleprompter,
+                                               hapticsEnabled: settings.hapticsEnabled,
+                                               onConfirm: confirmTeleprompterEditing,
+                                               onClose: closeTeleprompter)
+                            .padding(.horizontal, HUDTheme.teleprompterSideInset)
+                            .padding(.top, topStripHeight + HUDTheme.teleprompterEditorTopInset)
+                            .transition(.opacity)
+                    } else {
+                        TeleprompterDisplayView(controller: teleprompter, size: blockSize)
+                            .frame(width: blockSize.width, height: blockSize.height)
+                            .position(displayCenter)
+                            .gesture(teleprompterDisplayDrag(containerSize: geometry.size,
+                                                             field: field,
+                                                             blockSize: blockSize))
+                            .transition(.opacity)
+
+                        TeleprompterRemoteView(controller: teleprompter,
+                                               size: remoteSize,
+                                               hapticsEnabled: settings.hapticsEnabled,
+                                               onEdit: {
+                                                   withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
+                                                       teleprompter.isEditorVisible = true
+                                                   }
+                                               },
+                                               onPersist: persistTeleprompter)
+                            .position(x: field.maxX - HUDTheme.teleprompterSideInset - remoteSize.width / 2,
+                                      y: field.maxY - HUDTheme.teleprompterSideInset - remoteSize.height / 2)
+                            .transition(.opacity)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .ignoresSafeArea()
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+    private func teleprompterDisplayDrag(containerSize: CGSize,
+                                         field: CGRect,
+                                         blockSize: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let base: CGPoint
+                if let stored = teleprompterDragBase {
+                    base = stored
+                } else {
+                    let start = teleprompter.displayCenter.map {
+                        CGPoint(x: $0.x * containerSize.width, y: $0.y * containerSize.height)
+                    } ?? CGPoint(x: field.midX, y: field.midY)
+                    teleprompterDragBase = start
+                    base = start
+                }
+                let halfWidth = blockSize.width / 2
+                let halfHeight = blockSize.height / 2
+                let x = min(max(base.x + value.translation.width, field.minX + halfWidth),
+                            field.maxX - halfWidth)
+                let y = min(max(base.y + value.translation.height, field.minY + halfHeight),
+                            field.maxY - halfHeight)
+                guard containerSize.width > 0, containerSize.height > 0 else { return }
+                teleprompter.displayCenter = CGPoint(x: x / containerSize.width,
+                                                     y: y / containerSize.height)
+            }
+            .onEnded { _ in teleprompterDragBase = nil }
+    }
+
+    private func openTeleprompterEditor() {
+        teleprompter.pause()
+        withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
+            settings.teleprompterEnabled = true
+            teleprompter.isEditorVisible = true
+        }
+    }
+
+    private func confirmTeleprompterEditing() {
+        persistTeleprompter()
+        withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
+            teleprompter.isEditorVisible = false
+        }
+    }
+
+    private func closeTeleprompter() {
+        teleprompter.stop()
+        persistTeleprompter()
+        withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
+            settings.teleprompterEnabled = false
+        }
+    }
+
+    private func persistTeleprompter() {
+        teleprompter.save(to: settings)
+    }
+
+    private var teleprompterButton: some View {
+        TeleprompterButton(isActive: settings.teleprompterEnabled,
+                           isLandscape: isDeviceLandscape) {
+            if settings.hapticsEnabled {
+                Haptics.selection()
+            }
+            openTeleprompterEditor()
+        }
+    }
+
+    private var pointerMarkerOverlay: some View {        GeometryReader { geometry in
             if let pointerPosition {
                 PointerMarkerView(color: HUDTheme.yellow)
                     .frame(width: HUDTheme.pointerMarkerSize,
@@ -1327,7 +1439,8 @@ struct ContentView: View {
                                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                         }
                     }
-                )
+                ),
+                teleprompterButton: AnyView(teleprompterButton)
             )
         }
     }
