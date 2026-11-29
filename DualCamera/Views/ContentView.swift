@@ -63,6 +63,8 @@ struct ContentView: View {
     @State private var isFilterLabelVisible = false
     @State private var filterLabelHideWorkItem: DispatchWorkItem?
     @State private var focusHideWorkItem: DispatchWorkItem?
+    @State private var focusLockWorkItem: DispatchWorkItem?
+    @State private var isFocusLockTriggered = false
     @State private var drawing = DrawingEngine()
     @State private var selectedMediaItems: [PhotosPickerItem] = []
 
@@ -331,7 +333,7 @@ struct ContentView: View {
                 let center = CGPoint(x: focusIndicator.position.x * geometry.size.width,
                                      y: focusIndicator.position.y * geometry.size.height)
                 ZStack {
-                    Rectangle()
+                    RoundedRectangle(cornerRadius: HUDTheme.focusReticleCornerRadius)
                         .stroke(HUDTheme.yellow, lineWidth: HUDTheme.focusReticleStrokeWidth)
                         .frame(width: HUDTheme.focusReticleSize,
                                height: HUDTheme.focusReticleSize)
@@ -348,24 +350,32 @@ struct ContentView: View {
                                       y: center.y + HUDTheme.focusReticleSize / 2 + HUDTheme.focusLockVerticalOffset)
                             .accessibilityLabel("Фокус и экспозиция заблокированы")
                     } else {
-                        VStack(spacing: HUDTheme.exposureIndicatorSpacing) {
+                        VStack(spacing: 0) {
+                            Image(systemName: "chevron.up")
+                                .font(.system(size: HUDTheme.exposureArrowFontSize, weight: .bold))
                             Image(systemName: "sun.max.fill")
                                 .font(.system(size: HUDTheme.exposureSunSize, weight: .medium))
-                                .foregroundStyle(HUDTheme.yellow)
-                                .frame(width: HUDTheme.exposureSunHitSize,
-                                       height: HUDTheme.exposureSunHitSize)
-                                .contentShape(Rectangle())
-                                .gesture(exposureBiasDrag(target: focusIndicator.target))
-                                .accessibilityLabel("Изменить экспозицию")
-                            Text(exposureBiasLabel(camera.exposureTargetBias))
-                                .font(.system(size: HUDTheme.exposureValueFontSize, weight: .medium))
-                                .foregroundStyle(.white)
-                                .monospacedDigit()
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: HUDTheme.exposureArrowFontSize, weight: .bold))
                         }
+                        .foregroundStyle(HUDTheme.yellow)
+                        .frame(width: HUDTheme.exposureSunHitSize,
+                               height: HUDTheme.exposureSunHitSize * 2)
+                        .contentShape(Rectangle())
+                        .gesture(exposureBiasDrag(target: focusIndicator.target))
                         .position(x: min(max(center.x + HUDTheme.exposureIndicatorXOffset,
                                              HUDTheme.exposureSunHitSize / 2),
                                          geometry.size.width - HUDTheme.exposureSunHitSize / 2),
                                   y: center.y)
+                        .accessibilityLabel("Изменить экспозицию")
+
+                        Text(exposureBiasLabel(camera.exposureTargetBias))
+                            .font(.system(size: HUDTheme.exposureValueFontSize, weight: .medium))
+                            .foregroundStyle(.white)
+                            .monospacedDigit()
+                            .position(x: center.x,
+                                      y: min(center.y + HUDTheme.exposureValueVerticalOffset,
+                                             geometry.size.height - HUDTheme.exposureValueFontSize))
                     }
                 }
                 .transition(.opacity)
@@ -712,37 +722,72 @@ struct ContentView: View {
                           origin: CGPoint,
                           target: VideoFilterTarget) -> some Gesture {
         DragGesture(minimumDistance: 0)
-            .onChanged { _ in
-                if focusGestureStartDate == nil { focusGestureStartDate = Date() }
+            .onChanged { value in
+                if focusGestureStartDate == nil {
+                    focusGestureStartDate = Date()
+                    isFocusLockTriggered = false
+                    scheduleFocusLock(at: value.startLocation, origin: origin, target: target)
+                } else if hypot(value.translation.width, value.translation.height)
+                            > HUDTheme.focusTapMovementThreshold {
+                    cancelPendingFocusLock()
+                }
             }
             .onEnded { value in
-                let startDate = focusGestureStartDate ?? Date()
                 focusGestureStartDate = nil
+                cancelPendingFocusLock()
                 let movement = hypot(value.translation.width, value.translation.height)
                 guard size.width > 0, size.height > 0,
                       movement <= HUDTheme.focusTapMovementThreshold else { return }
-
-                let localPoint = value.startLocation
-                let layerPoint = previewLayer(for: target)
-                    .captureDevicePointConverted(fromLayerPoint: localPoint)
-                let viewPoint = CGPoint(x: origin.x + localPoint.x,
-                                        y: origin.y + localPoint.y)
-                let normalizedPoint = CGPoint(x: viewPoint.x / max(previewSize.width, 1),
-                                              y: viewPoint.y / max(previewSize.height, 1))
-                let shouldLock = Date().timeIntervalSince(startDate)
-                    >= HUDTheme.focusLockLongPressDuration
-                camera.selectFilterTarget(target)
-                camera.focusAndExpose(at: layerPoint, target: target, lock: shouldLock) { didLock in
-                    let marker = FocusIndicatorState(position: normalizedPoint,
-                                                     target: target,
-                                                     isLocked: didLock)
-                    withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
-                        focusIndicator = marker
-                    }
-                    guard !didLock else { return }
-                    scheduleFocusIndicatorHide(for: marker.id)
+                guard !isFocusLockTriggered else {
+                    isFocusLockTriggered = false
+                    return
                 }
+                applyFocus(at: value.startLocation, origin: origin, target: target, lock: false)
             }
+    }
+
+    /// Блокировка AE/AF срабатывает по истечении времени долгого нажатия,
+    /// не дожидаясь, пока пользователь отпустит палец.
+    private func scheduleFocusLock(at point: CGPoint,
+                                   origin: CGPoint,
+                                   target: VideoFilterTarget) {
+        cancelPendingFocusLock()
+        let workItem = DispatchWorkItem {
+            guard focusGestureStartDate != nil else { return }
+            isFocusLockTriggered = true
+            applyFocus(at: point, origin: origin, target: target, lock: true)
+        }
+        focusLockWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + HUDTheme.focusLockLongPressDuration,
+                                      execute: workItem)
+    }
+
+    private func cancelPendingFocusLock() {
+        focusLockWorkItem?.cancel()
+        focusLockWorkItem = nil
+    }
+
+    private func applyFocus(at localPoint: CGPoint,
+                            origin: CGPoint,
+                            target: VideoFilterTarget,
+                            lock: Bool) {
+        let layerPoint = previewLayer(for: target)
+            .captureDevicePointConverted(fromLayerPoint: localPoint)
+        let viewPoint = CGPoint(x: origin.x + localPoint.x,
+                                y: origin.y + localPoint.y)
+        let normalizedPoint = CGPoint(x: viewPoint.x / max(previewSize.width, 1),
+                                      y: viewPoint.y / max(previewSize.height, 1))
+        camera.selectFilterTarget(target)
+        camera.focusAndExpose(at: layerPoint, target: target, lock: lock) { didLock in
+            let marker = FocusIndicatorState(position: normalizedPoint,
+                                             target: target,
+                                             isLocked: didLock)
+            withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
+                focusIndicator = marker
+            }
+            guard !didLock else { return }
+            scheduleFocusIndicatorHide(for: marker.id)
+        }
     }
 
     private func scheduleFocusIndicatorHide(for id: UUID) {

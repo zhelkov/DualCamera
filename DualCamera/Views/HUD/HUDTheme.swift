@@ -179,16 +179,20 @@ enum HUDTheme {
     static let focusIndicatorDuration: TimeInterval = 2
     static let focusReticleSize: CGFloat = 76
     static let focusReticleStrokeWidth: CGFloat = 1.5
+    static let focusReticleCornerRadius: CGFloat = 14
     static let focusLockFontSize: CGFloat = 10
     static let focusLockHorizontalPadding: CGFloat = 7
     static let focusLockVerticalPadding: CGFloat = 4
     static let focusLockVerticalOffset: CGFloat = 15
-    static let exposureIndicatorSpacing: CGFloat = 0
     static let exposureSunSize: CGFloat = 17
     static let exposureSunHitSize: CGFloat = 32
     static let exposureIndicatorXOffset: CGFloat = 62
     static let exposureValueFontSize: CGFloat = 10
-    static let exposureSwipeTravel: CGFloat = 170
+    static let exposureArrowFontSize: CGFloat = 9
+    /// Ход пальца (в точках) на весь диапазон компенсации экспозиции.
+    static let exposureSwipeTravel: CGFloat = 460
+    /// Отступ значения EV от центра квадратика фокуса.
+    static let exposureValueVerticalOffset: CGFloat = 48
     static let zoomLongPressDuration: Double = 0.45
     static let minimumZoomPreset: Double = 0.5
     static let maximumZoomPreset: Double = 5
