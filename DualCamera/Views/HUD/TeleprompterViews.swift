@@ -63,6 +63,8 @@ struct TeleprompterButton: View {
 struct TeleprompterEditorView: View {
     @Bindable var controller: TeleprompterController
     let hapticsEnabled: Bool
+    /// Ширина блока демонстрации: по ней считается темп речи.
+    let displayWidth: CGFloat
     let onConfirm: () -> Void
     let onClose: () -> Void
 
@@ -89,6 +91,7 @@ struct TeleprompterEditorView: View {
                    value: Binding(get: { controller.opacity },
                                   set: { controller.opacity = $0 }),
                    range: HUDTheme.teleprompterMinimumOpacity...HUDTheme.teleprompterMaximumOpacity)
+            speedCaption
             slider(title: "Скорость",
                    value: Binding(get: { controller.speed },
                                   set: { controller.speed = $0 }),
@@ -221,8 +224,21 @@ struct TeleprompterEditorView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private func slider(title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
-        HStack(spacing: 8) {
+    /// Темп речи справа над ползунком скорости.
+    private var speedCaption: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Text(controller.paceDescription(textWidth: displayWidth))
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.65))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(height: 12)
+    }
+
+    private func slider(title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {        HStack(spacing: 8) {
             Text(title)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.8))
@@ -443,7 +459,7 @@ struct TeleprompterRemoteView: View {
     }
 
     private var panelDrag: some Gesture {
-        DragGesture(minimumDistance: 4)
+        DragGesture(minimumDistance: 4, coordinateSpace: .global)
             .onChanged { value in
                 guard containerSize.width > 0, containerSize.height > 0 else { return }
                 let base: CGPoint
@@ -487,7 +503,7 @@ struct TeleprompterRemoteView: View {
     }
 
     private var knobDrag: some Gesture {
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
                 let deltaX = value.translation.width - lastDragTranslation.width
                 let deltaY = value.translation.height - lastDragTranslation.height

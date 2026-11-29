@@ -348,6 +348,7 @@ struct ContentView: View {
                         // Редактор ниже блока демонстрации, чтобы видеть правки в тексте.
                         TeleprompterEditorView(controller: teleprompter,
                                                hapticsEnabled: settings.hapticsEnabled,
+                                               displayWidth: blockSize.width,
                                                onConfirm: confirmTeleprompterEditing,
                                                onClose: closeTeleprompter)
                             .padding(.horizontal, HUDTheme.teleprompterSideInset)
@@ -409,7 +410,7 @@ struct ContentView: View {
     private func teleprompterDisplayDrag(containerSize: CGSize,
                                          field: CGRect,
                                          blockSize: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
                 let base: CGPoint
                 if let stored = teleprompterDragBase {

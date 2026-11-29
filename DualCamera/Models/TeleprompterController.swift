@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import UIKit
 
 /// Цвет текста телесуфлёра.
 enum TeleprompterColor: String, CaseIterable, Identifiable {
@@ -27,6 +28,31 @@ enum TeleprompterColor: String, CaseIterable, Identifiable {
         case .red: return .red
         case .green: return .green
         case .blue: return .blue
+        }
+    }
+}
+
+/// Ориентиры темпа речи для телесуфлёра.
+enum TeleprompterPace: CaseIterable {
+    case moderate, conversation, news, advertising, standUp
+
+    var title: String {
+        switch self {
+        case .moderate: return "Умеренно"
+        case .conversation: return "Разговор"
+        case .news: return "Новости"
+        case .advertising: return "Реклама"
+        case .standUp: return "Stand-up"
+        }
+    }
+
+    var wordsPerMinute: Int {
+        switch self {
+        case .moderate: return 110
+        case .conversation: return 135
+        case .news: return 155
+        case .advertising: return 160
+        case .standUp: return 180
         }
     }
 }
@@ -115,6 +141,51 @@ final class TeleprompterController {
         pause()
         isEditorVisible = false
         offset = 0
+    }
+
+    /// Оценка темпа чтения в словах в минуту при текущей скорости прокрутки.
+    func wordsPerMinute(textWidth: CGFloat) -> Int {
+        let words = wordCount
+        guard words > 0, speed > 0 else { return 0 }
+        let width = max(textWidth - 2 * HUDTheme.teleprompterInnerPadding, 40)
+        let height = Self.textHeight(text, fontSize: fontSize, width: width)
+        let seconds = Double(height) / speed
+        guard seconds > 0.5 else { return 0 }
+        return Int((Double(words) / seconds * 60).rounded())
+    }
+
+    /// Подпись темпа: ближайший ориентир и фактическая скорость.
+    func paceDescription(textWidth: CGFloat) -> String {
+        let wordsPerMinute = wordsPerMinute(textWidth: textWidth)
+        guard wordsPerMinute > 0 else { return "" }
+        let nearest = TeleprompterPace.allCases.min {
+            abs($0.wordsPerMinute - wordsPerMinute) < abs($1.wordsPerMinute - wordsPerMinute)
+        }
+        let value = "\(wordsPerMinute) слов/мин"
+        guard let nearest,
+              abs(nearest.wordsPerMinute - wordsPerMinute) <= HUDTheme.teleprompterPaceTolerance else {
+            return value
+        }
+        return "\(nearest.title) · \(value)"
+    }
+
+    var wordCount: Int {
+        text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" || $0 == "\r" }).count
+    }
+
+    private static func textHeight(_ text: String, fontSize: CGFloat, width: CGFloat) -> CGFloat {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: fontSize, weight: .semibold),
+            .paragraphStyle: paragraph
+        ]
+        let rect = (text as NSString).boundingRect(with: CGSize(width: width,
+                                                               height: .greatestFiniteMagnitude),
+                                                   options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                   attributes: attributes,
+                                                   context: nil)
+        return ceil(rect.height)
     }
 
     private func tick() {
