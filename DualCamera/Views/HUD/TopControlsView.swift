@@ -11,8 +11,7 @@ struct TopControlsView: View {
     @Binding var selectedMediaItems: [PhotosPickerItem]
     @Binding var selectedFilter: VideoFilter
     @Binding var pointerPosition: CGPoint?
-
-    @State private var isFilterCarouselVisible = false
+    @Binding var isFilterCarouselVisible: Bool
 
     let hasImportedMedia: Bool
     let isLandscape: Bool
@@ -123,12 +122,6 @@ struct TopControlsView: View {
                 .buttonStyle(HUDIconButtonStyle(isActive: pointerPosition != nil, size: buttonSize))
                 .accessibilityLabel(pointerPosition == nil ? "Добавить указатель" : "Убрать указатель")
                 .accessibilityAddTraits(pointerPosition == nil ? [] : .isSelected)
-                iconButton("camera.filters", label: "Фильтры", size: buttonSize,
-                           active: isFilterCarouselVisible || selectedFilter != .original) {
-                    withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
-                        isFilterCarouselVisible.toggle()
-                    }
-                }
             }
             .hudPanel()
 

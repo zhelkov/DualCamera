@@ -53,16 +53,22 @@ struct PointingHandShape: Shape {
 
 struct PointerMarkerView: View {
     let color: Color
+    @State private var isPulsing = false
 
     var body: some View {
-        PointingHandShape()
-            .stroke(color,
-                    style: StrokeStyle(lineWidth: HUDTheme.lineWidth,
-                                       lineCap: .round,
-                                       lineJoin: .round))
-            .frame(width: HUDTheme.pointerMarkerSize, height: HUDTheme.pointerMarkerSize)
-            .contentShape(Rectangle())
-            .accessibilityLabel("Маркер-указатель")
+        ZStack {
+            PointingHandShape()
+                .fill(color)
+            PointingHandShape()
+                .stroke(Color.black.opacity(0.4), lineWidth: 1)
+        }
+        .frame(width: HUDTheme.pointerMarkerSize, height: HUDTheme.pointerMarkerSize)
+        .scaleEffect(isPulsing ? HUDTheme.pointerMarkerPulseScale : 1)
+        .animation(.easeInOut(duration: HUDTheme.pointerMarkerPulseDuration)
+                    .repeatForever(autoreverses: true), value: isPulsing)
+        .onAppear { isPulsing = true }
+        .contentShape(Rectangle())
+        .accessibilityLabel("Маркер-указатель")
     }
 }
 

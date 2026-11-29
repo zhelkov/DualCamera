@@ -61,6 +61,7 @@ struct ContentView: View {
     /// какой угол кадра пользователь видит верхним левым.
     @State private var deviceOrientation: UIDeviceOrientation = .portrait
     @State private var isFilterLabelVisible = false
+    @State private var isFilterCarouselVisible = false
     @State private var filterLabelHideWorkItem: DispatchWorkItem?
     @State private var focusHideWorkItem: DispatchWorkItem?
     @State private var focusLockWorkItem: DispatchWorkItem?
@@ -315,7 +316,7 @@ struct ContentView: View {
     private var pointerMarkerOverlay: some View {
         GeometryReader { geometry in
             if let pointerPosition {
-                PointerMarkerView(color: .red)
+                PointerMarkerView(color: HUDTheme.yellow)
                     .frame(width: HUDTheme.pointerMarkerSize,
                            height: HUDTheme.pointerMarkerSize)
                     .position(x: pointerPosition.x * geometry.size.width,
@@ -333,11 +334,18 @@ struct ContentView: View {
                 let center = CGPoint(x: focusIndicator.position.x * geometry.size.width,
                                      y: focusIndicator.position.y * geometry.size.height)
                 ZStack {
-                    RoundedRectangle(cornerRadius: HUDTheme.focusReticleCornerRadius)
-                        .stroke(HUDTheme.yellow, lineWidth: HUDTheme.focusReticleStrokeWidth)
-                        .frame(width: HUDTheme.focusReticleSize,
-                               height: HUDTheme.focusReticleSize)
-                        .position(x: center.x, y: center.y)
+                    Group {
+                        if focusIndicator.isLocked {
+                            RoundedRectangle(cornerRadius: HUDTheme.focusReticleCornerRadius)
+                                .stroke(HUDTheme.yellow, lineWidth: HUDTheme.focusReticleStrokeWidth)
+                        } else {
+                            Rectangle()
+                                .stroke(HUDTheme.yellow, lineWidth: HUDTheme.focusReticleStrokeWidth)
+                        }
+                    }
+                    .frame(width: HUDTheme.focusReticleSize,
+                           height: HUDTheme.focusReticleSize)
+                    .position(x: center.x, y: center.y)
 
                     if focusIndicator.isLocked {
                         Text("AE/AF LOCK")
@@ -988,15 +996,33 @@ struct ContentView: View {
         return "1/\(Int((1 / seconds).rounded()))"
     }
 
-    /// Кнопки настроек изображения: WB, ISO, выдержка и таймер затвора.
+    /// Кнопки настроек изображения: фильтры, WB, ISO, выдержка и таймер затвора.
     private var imageAdjustmentsControls: some View {
         VStack(spacing: HUDTheme.controlBlockGap) {
+            filterToggleButton
             ForEach(ImageAdjustment.allCases) { adjustment in
                 adjustmentButton(adjustment)
             }
             selfTimerButton
         }
         .hudPanel()
+    }
+
+    private var filterToggleButton: some View {
+        let isActive = isFilterCarouselVisible || camera.videoFilter != .original
+        return Button {
+            if settings.hapticsEnabled { Haptics.selection() }
+            withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
+                isFilterCarouselVisible.toggle()
+            }
+        } label: {
+            HUDIconGlyph(systemName: "camera.filters",
+                         size: HUDTheme.iconButtonSize,
+                         isLandscape: isDeviceLandscape)
+        }
+        .buttonStyle(HUDIconButtonStyle(isActive: isActive, size: HUDTheme.iconButtonSize))
+        .accessibilityLabel("Фильтры")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     private func adjustmentButton(_ adjustment: ImageAdjustment) -> some View {
@@ -1249,6 +1275,7 @@ struct ContentView: View {
                         set: { camera.selectVideoFilter($0) }
                     ),
                     pointerPosition: $pointerPosition,
+                    isFilterCarouselVisible: $isFilterCarouselVisible,
                     hasImportedMedia: camera.hasImportedMedia,
                     isLandscape: isDeviceLandscape,
                     hapticsEnabled: settings.hapticsEnabled,
@@ -1414,7 +1441,7 @@ struct ContentView: View {
         let unitHeight = outputSize.height > 0
             ? unitWidth * (outputSize.width / outputSize.height)
             : unitWidth
-        let lineWidth = HUDTheme.lineWidth / previewSize.width
+        let lineWidth = HUDTheme.lineWidth / previewSize.width * HUDTheme.pointerMarkerMediaStrokeScale
         let shapePath = PointingHandShape()
             .path(in: CGRect(x: 0, y: 0, width: 1, height: 1))
             .cgPath
@@ -1424,7 +1451,7 @@ struct ContentView: View {
                 CGPoint(x: center.x + (point.x - 0.5) * unitWidth,
                         y: center.y + (point.y - 0.5) * unitHeight)
             }
-            return DrawingElement(kind: .stroke(points: points), color: .red, lineWidth: lineWidth)
+            return DrawingElement(kind: .stroke(points: points), color: .yellow, lineWidth: lineWidth)
         }
     }
 

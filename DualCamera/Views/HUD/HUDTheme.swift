@@ -171,7 +171,11 @@ enum HUDTheme {
     static let teleprompterYOffset: CGFloat = 16
     static let frontLightOverlayOpacity: CGFloat = 0.92
     static let frontLightTransitionDuration: TimeInterval = 0.18
-    static let pointerMarkerSize: CGFloat = 40
+    static let pointerMarkerSize: CGFloat = 52
+    static let pointerMarkerPulseScale: CGFloat = 1.08
+    static let pointerMarkerPulseDuration: TimeInterval = 1.1
+    /// Во сколько раз толще обводка руки в готовом файле, чтобы она читалась как залитая.
+    static let pointerMarkerMediaStrokeScale: CGFloat = 2.6
     static let pointerMarkerEdgeInset: CGFloat = 20
     static let pointerIconSize: CGFloat = 21
     static let focusTapMovementThreshold: CGFloat = 12
