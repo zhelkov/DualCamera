@@ -310,7 +310,7 @@ struct TeleprompterRemoteView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var center: CGPoint {
+    private var panelCenter: CGPoint {
         CGPoint(x: size.width / 2, y: size.height / 2)
     }
 
