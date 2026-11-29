@@ -185,6 +185,9 @@ enum HUDTheme {
     static let teleprompterDefaultSpeed: Double = 40
     static let teleprompterMinimumSpeed: Double = 6
     static let teleprompterMaximumSpeed: Double = 220
+    /// Границы ползунка скорости в словах в минуту.
+    static let teleprompterMinimumWordsPerMinute: Int = 60
+    static let teleprompterMaximumWordsPerMinute: Int = 250
     /// Прирост скорости (точек в секунду) на одну точку горизонтального хода кнопки.
     static let teleprompterSpeedPerPoint: Double = 0.8
     /// Ход пальца, после которого текст сдвигается ровно на одну строку.

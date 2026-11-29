@@ -92,10 +92,7 @@ struct TeleprompterEditorView: View {
                                   set: { controller.opacity = $0 }),
                    range: HUDTheme.teleprompterMinimumOpacity...HUDTheme.teleprompterMaximumOpacity)
             speedCaption
-            slider(title: "Скорость",
-                   value: Binding(get: { controller.speed },
-                                  set: { controller.speed = $0 }),
-                   range: HUDTheme.teleprompterMinimumSpeed...HUDTheme.teleprompterMaximumSpeed)
+            speedSlider
         }
         .padding(12)
         .background {
@@ -236,6 +233,36 @@ struct TeleprompterEditorView: View {
                 .minimumScaleFactor(0.8)
         }
         .frame(height: 12)
+    }
+
+    /// Ползунок скорости в словах в минуту; на ориентирах даёт тактильный тик.
+    private var speedSlider: some View {
+        HStack(spacing: 8) {
+            Text("Скорость")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.8))
+                .frame(width: HUDTheme.teleprompterSliderTitleWidth, alignment: .leading)
+            Slider(value: Binding(
+                get: { Double(controller.clampedWordsPerMinute(textWidth: displayWidth)) },
+                set: { updateSpeed(to: Int($0.rounded())) }
+            ),
+            in: Double(HUDTheme.teleprompterMinimumWordsPerMinute)...Double(HUDTheme.teleprompterMaximumWordsPerMinute),
+            step: 1)
+            .tint(HUDTheme.yellow)
+        }
+    }
+
+    private func updateSpeed(to wordsPerMinute: Int) {
+        let previous = controller.clampedWordsPerMinute(textWidth: displayWidth)
+        controller.setWordsPerMinute(wordsPerMinute, textWidth: displayWidth)
+        let crossedPace = TeleprompterPace.allCases.contains { pace in
+            let value = pace.wordsPerMinute
+            return (previous < value && wordsPerMinute >= value)
+                || (previous > value && wordsPerMinute <= value)
+        }
+        if crossedPace {
+            playHaptic()
+        }
     }
 
     private func slider(title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {        HStack(spacing: 8) {

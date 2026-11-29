@@ -147,16 +147,22 @@ final class TeleprompterController {
     func wordsPerMinute(textWidth: CGFloat) -> Int {
         let words = wordCount
         guard words > 0, speed > 0 else { return 0 }
-        let width = max(textWidth - 2 * HUDTheme.teleprompterInnerPadding, 40)
-        let height = Self.textHeight(text, fontSize: fontSize, width: width)
-        let seconds = Double(height) / speed
+        let seconds = Double(textHeight(textWidth: textWidth)) / speed
         guard seconds > 0.5 else { return 0 }
         return Int((Double(words) / seconds * 60).rounded())
     }
 
+    /// Темп в границах ползунка скорости.
+    func clampedWordsPerMinute(textWidth: CGFloat) -> Int {
+        min(max(wordsPerMinute(textWidth: textWidth),
+                HUDTheme.teleprompterMinimumWordsPerMinute),
+            HUDTheme.teleprompterMaximumWordsPerMinute)
+    }
+
     /// Подпись темпа: ближайший ориентир и фактическая скорость.
     func paceDescription(textWidth: CGFloat) -> String {
-        let wordsPerMinute = wordsPerMinute(textWidth: textWidth)
+        guard wordCount > 0 else { return "" }
+        let wordsPerMinute = clampedWordsPerMinute(textWidth: textWidth)
         guard wordsPerMinute > 0 else { return "" }
         let nearest = TeleprompterPace.allCases.min {
             abs($0.wordsPerMinute - wordsPerMinute) < abs($1.wordsPerMinute - wordsPerMinute)
@@ -169,8 +175,24 @@ final class TeleprompterController {
         return "\(nearest.title) · \(value)"
     }
 
+    /// Переводит желаемый темп в скорость прокрутки с учётом длины текста.
+    func setWordsPerMinute(_ value: Int, textWidth: CGFloat) {
+        let target = min(max(value, HUDTheme.teleprompterMinimumWordsPerMinute),
+                         HUDTheme.teleprompterMaximumWordsPerMinute)
+        let words = max(wordCount, 1)
+        let height = max(textHeight(textWidth: textWidth), fontSize * HUDTheme.teleprompterLineHeightFactor)
+        let pointsPerSecond = Double(height) * Double(target) / (Double(words) * 60)
+        speed = min(max(pointsPerSecond, HUDTheme.teleprompterMinimumSpeed),
+                    HUDTheme.teleprompterMaximumSpeed)
+    }
+
     var wordCount: Int {
         text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" || $0 == "\r" }).count
+    }
+
+    private func textHeight(textWidth: CGFloat) -> CGFloat {
+        let width = max(textWidth - 2 * HUDTheme.teleprompterInnerPadding, 40)
+        return Self.textHeight(text, fontSize: fontSize, width: width)
     }
 
     private static func textHeight(_ text: String, fontSize: CGFloat, width: CGFloat) -> CGFloat {
