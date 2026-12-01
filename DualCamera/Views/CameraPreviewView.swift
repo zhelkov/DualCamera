@@ -67,13 +67,19 @@ final class PreviewContainerView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         previewLayer.frame = bounds
+        CATransaction.commit()
         updatePreviewLayerTransform()
     }
 
     private func updatePreviewLayerTransform() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         previewLayer.setAffineTransform(
             isMirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity
         )
+        CATransaction.commit()
     }
 }

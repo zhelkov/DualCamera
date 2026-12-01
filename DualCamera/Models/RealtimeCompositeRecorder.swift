@@ -235,12 +235,12 @@ final class RealtimeCompositeRecorder {
         let canvas = CGRect(origin: .zero, size: renderSize)
         var frontImage = front
         if state.frontExposureEV > 0 {
-            let strength = Float(min(max(state.frontExposureEV / 3, 0), 1))
+            let strength = Float(min(max(state.frontExposureEV / 2.2, 0), 1))
             frontImage = frontImage
                 .applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: state.frontExposureEV])
-                .applyingFilter("CINoiseReduction", parameters: ["inputNoiseLevel": 0.045 + 0.055 * strength,
-                                                                 "inputSharpness": 0.4 - 0.2 * strength])
-                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 0.4 + 0.9 * strength])
+                .applyingFilter("CINoiseReduction", parameters: ["inputNoiseLevel": 0.04 + 0.04 * strength,
+                                                                 "inputSharpness": 0.6])
+                .applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: 0.5 - 0.2 * strength])
         }
         let rawMain = state.camerasSwapped ? frontImage : back
         let rawSmall = state.camerasSwapped ? back : frontImage

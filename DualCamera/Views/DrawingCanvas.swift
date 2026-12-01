@@ -98,6 +98,12 @@ struct DrawingCanvas: View {
                 .font(.system(size: fontSize * size.width, weight: .semibold))
                 .foregroundStyle(element.color.color)
             context.draw(context.resolve(text), at: denorm(origin, size), anchor: .topLeading)
+
+        case .hand(let rect):
+            let target = denorm(rect, size)
+            let path = PointingHandShape().path(in: target)
+            context.fill(path, with: .color(.yellow))
+            context.stroke(path, with: .color(.red), lineWidth: max(1, size.width * 0.002))
         }
     }
 

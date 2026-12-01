@@ -977,7 +977,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     /// Виден ли ночной режим интерфейсу.
     private(set) var isFrontNightMode = false
     /// Предел подъёма: выше начинаются сильные шумы.
-    static let frontNightMaxEV: Float = 3
+    static let frontNightMaxEV: Float = 2.2
     private let lumaContext = CIContext(options: [.cacheIntermediates: false])
 
     private func stopLowLightMonitoring() {
@@ -2735,14 +2735,15 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             source = source.applyingFilter("CIExposureAdjust", parameters: [
                 kCIInputEVKey: exposureEV
             ])
-            // Чем сильнее поднята экспозиция, тем больше зерна: давим шум ступенчато.
+            // Чем сильнее поднята экспозиция, тем больше зерна: давим шум ступенчато,
+            // но без размытия — резкость важнее, детали восстанавливаем шарпеном.
             let strength = Float(min(max(exposureEV / Self.frontNightMaxEV, 0), 1))
             source = source.applyingFilter("CINoiseReduction", parameters: [
-                "inputNoiseLevel": 0.045 + 0.055 * strength,
-                "inputSharpness": 0.4 - 0.2 * strength
+                "inputNoiseLevel": 0.04 + 0.04 * strength,
+                "inputSharpness": 0.6
             ])
-            source = source.applyingFilter("CIGaussianBlur", parameters: [
-                kCIInputRadiusKey: 0.4 + 0.9 * strength
+            source = source.applyingFilter("CISharpenLuminance", parameters: [
+                kCIInputSharpnessKey: 0.5 - 0.2 * strength
             ])
         }
         let filtered = try filter.applying(to: source)

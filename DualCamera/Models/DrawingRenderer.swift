@@ -89,6 +89,19 @@ enum DrawingRenderer {
                 .foregroundColor: element.color.uiColor
             ]
             (value as NSString).draw(at: denorm(origin, size), withAttributes: attributes)
+
+        case .hand(let rect):
+            let target = denorm(rect, size)
+            let path = PointingHandShape().path(in: target).cgPath
+            cg.saveGState()
+            cg.setFillColor(UIColor.yellow.cgColor)
+            cg.addPath(path)
+            cg.fillPath()
+            cg.addPath(path)
+            cg.setStrokeColor(UIColor.red.cgColor)
+            cg.setLineWidth(max(1, size.width * 0.002))
+            cg.strokePath()
+            cg.restoreGState()
         }
     }
 

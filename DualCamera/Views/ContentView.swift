@@ -54,6 +54,8 @@ struct ContentView: View {
     @State private var photoOverlayDragBase: CGSize?
     @State private var isZoomSliderVisible = false
     @State private var isSettingsPresented = false
+    /// Скрыты ли блоки с кнопками (свайп вниз по экрану).
+    @State private var isHudPanelsHidden = false
     @State private var isFrontLightEnabled = false
     @State private var pointerPosition: CGPoint?
     @State private var pointerDragBase: CGPoint?
@@ -260,6 +262,32 @@ struct ContentView: View {
             controls
             teleprompterScene
         }
+        .simultaneousGesture(hidePanelsSwipe)
+        .simultaneousGesture(restorePanelsTap)
+    }
+
+    /// Короткий свайп вниз скрывает блоки с кнопками.
+    private var hidePanelsSwipe: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onEnded { value in
+                guard !isHudPanelsHidden,
+                      value.translation.height > 50,
+                      abs(value.translation.width) < 90 else { return }
+                withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
+                    isHudPanelsHidden = true
+                }
+            }
+    }
+
+    /// Любое повторное касание возвращает панели.
+    private var restorePanelsTap: some Gesture {
+        TapGesture()
+            .onEnded {
+                guard isHudPanelsHidden else { return }
+                withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
+                    isHudPanelsHidden = false
+                }
+            }
     }
 
     private func updateRecordingLayout() {
@@ -379,6 +407,7 @@ struct ContentView: View {
                 if settings.teleprompterEnabled {
                     TeleprompterDisplayView(controller: teleprompter, size: blockSize)
                         .frame(width: blockSize.width, height: blockSize.height)
+                        .contentShape(Rectangle())
                         .position(effectiveDisplayCenter(isEditing: teleprompter.isEditorVisible,
                                                           field: field,
                                                           blockSize: blockSize,
@@ -727,7 +756,7 @@ struct ContentView: View {
         let fraction = CGSize(width: (frames.secondary.minX - field.minX) / field.width,
                               height: (frames.secondary.minY - field.minY) / field.height)
         pipMediaFraction = fraction
-        camera.updatePipOffsetFraction(fraction)
+        camera.updatePipOffsetFraction(mediaPipOffsetFraction(for: pipOffset), widthFraction: pipWidthFraction)
     }
 
     /// Второе превью. В режиме PiP картинка строится в своих пропорциях и
@@ -821,8 +850,30 @@ struct ContentView: View {
 
     /// Доля для записи и фото: берём фактическое положение окна в рамке,
     /// поэтому оно совпадает с превью при любом формате кадра.
+    /// В ландшафте готовый кадр повёрнут на 90° — координаты пересчитываем.
     private func mediaPipOffsetFraction(for offset: CGSize) -> CGSize {
-        pipMediaFraction
+        Self.mediaFraction(fromPreview: pipMediaFraction,
+                           pipWidth: pipWidthFraction,
+                           pipHeight: pipWidthFraction * camera.pipShape.aspectRatio,
+                           isLandscape: isDeviceLandscape,
+                           deviceOrientation: deviceOrientation)
+    }
+
+    /// Пересчёт положения окна PiP из координат превью в координаты кадра.
+    static func mediaFraction(fromPreview fraction: CGSize,
+                              pipWidth: CGFloat,
+                              pipHeight: CGFloat,
+                              isLandscape: Bool,
+                              deviceOrientation: UIDeviceOrientation) -> CGSize {
+        guard isLandscape else { return fraction }
+        if deviceOrientation == .landscapeRight {
+            // Экран повёрнут против часовой: x кадра = 1 - y превью.
+            return CGSize(width: 1 - fraction.height - pipHeight,
+                          height: fraction.width)
+        }
+        // landscapeLeft: кадр повёрнут по часовой стрелке.
+        return CGSize(width: fraction.height,
+                      height: 1 - fraction.width - pipWidth)
     }
 
     /// Перетаскивание окна PiP (работает только в раскладке «картинка в картинке»).
@@ -1295,14 +1346,14 @@ struct ContentView: View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                if let panel = activePanel {
+                if let panel = activePanel, !isHudPanelsHidden {
                     panelView(panel)
                         .padding(.horizontal, 16)
                         .padding(.bottom, HUDTheme.bottomStripMinimumHeight
                                  + HUDTheme.zoomControlFixedHeight
                                  - panelExtraBottomInset(panel))
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
-                } else if isPipSizePanelVisible {
+                } else if isPipSizePanelVisible, !isHudPanelsHidden {
                     pipSizePanel
                         .padding(.horizontal, 16)
                         .padding(.bottom, HUDTheme.bottomStripMinimumHeight
@@ -1355,7 +1406,7 @@ struct ContentView: View {
         pipWidthFraction = min(max(value, HUDTheme.pipMinimumWidthFraction),
                                HUDTheme.pipMaximumWidthFraction)
         pipOffset = .zero
-        camera.updatePipOffsetFraction(pipMediaFraction, widthFraction: pipWidthFraction)
+        camera.updatePipOffsetFraction(mediaPipOffsetFraction(for: pipOffset), widthFraction: pipWidthFraction)
         schedulePipSizePanelHide()
     }
 
@@ -1562,6 +1613,7 @@ struct ContentView: View {
                 size: geometry.size,
                 safeTop: geometry.safeAreaInsets.top,
                 isLandscape: isDeviceLandscape,
+                arePanelsHidden: isHudPanelsHidden,
                 isSettingsPresented: $isSettingsPresented,
                 topControls: TopControlsView(
                     layout: $camera.layout,
@@ -1743,18 +1795,11 @@ struct ContentView: View {
         let unitHeight = outputSize.height > 0
             ? unitWidth * (outputSize.width / outputSize.height)
             : unitWidth
-        let lineWidth = HUDTheme.lineWidth / previewSize.width * HUDTheme.pointerMarkerMediaStrokeScale
-        let shapePath = PointingHandShape()
-            .path(in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            .cgPath
-        return shapePath.flattenedPolylines().compactMap { polyline in
-            guard polyline.count > 1 else { return nil }
-            let points = polyline.map { point in
-                CGPoint(x: center.x + (point.x - 0.5) * unitWidth,
-                        y: center.y + (point.y - 0.5) * unitHeight)
-            }
-            return DrawingElement(kind: .stroke(points: points), color: .yellow, lineWidth: lineWidth)
-        }
+        let rect = CGRect(x: center.x - unitWidth / 2,
+                          y: center.y - unitHeight / 2,
+                          width: unitWidth,
+                          height: unitHeight)
+        return [DrawingElement(kind: .hand(rect: rect), color: .yellow, lineWidth: 0)]
     }
 
     // MARK: - Импорт медиа

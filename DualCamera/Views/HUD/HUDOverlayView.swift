@@ -5,6 +5,7 @@ struct HUDOverlayView: View {
     let size: CGSize
     let safeTop: CGFloat
     let isLandscape: Bool
+    let arePanelsHidden: Bool
     @Binding var isSettingsPresented: Bool
     let topControls: TopControlsView
     let statusLabels: AnyView
@@ -36,6 +37,10 @@ struct HUDOverlayView: View {
                 .frame(width: max(0, size.width - 2 * HUDTheme.controlColumnInset))
                 .position(x: size.width / 2,
                           y: (topStripHeight + size.height - bottomStripHeight) / 2)
+                .opacity(arePanelsHidden ? 0 : 1)
+                .allowsHitTesting(!arePanelsHidden)
+                .animation(.easeInOut(duration: HUDTheme.stateTransitionDuration),
+                           value: arePanelsHidden)
 
             settingsButton
                 .position(x: size.width - HUDTheme.settingsRightInset - HUDTheme.settingsButtonSize / 2,
@@ -60,6 +65,10 @@ struct HUDOverlayView: View {
             drawingPalette
                 .frame(width: size.width)
                 .offset(y: topStripHeight + HUDTheme.drawingPaletteTopSpacing)
+                .opacity(arePanelsHidden ? 0 : 1)
+                .allowsHitTesting(!arePanelsHidden)
+                .animation(.easeInOut(duration: HUDTheme.stateTransitionDuration),
+                           value: arePanelsHidden)
 
             captureBar
                 .frame(width: size.width, height: bottomStripHeight, alignment: .center)

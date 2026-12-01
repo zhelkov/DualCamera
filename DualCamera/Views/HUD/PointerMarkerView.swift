@@ -53,7 +53,7 @@ struct PointingHandShape: Shape {
 
 struct PointerMarkerView: View {
     let color: Color
-    @State private var isPulsing = false
+    @State private var bobOffset: CGFloat = 0
 
     var body: some View {
         ZStack {
@@ -65,12 +65,25 @@ struct PointerMarkerView: View {
                                                  lineJoin: .round))
         }
         .frame(width: HUDTheme.pointerMarkerSize, height: HUDTheme.pointerMarkerSize)
-        .scaleEffect(isPulsing ? HUDTheme.pointerMarkerPulseScale : 1)
-        .animation(.easeInOut(duration: HUDTheme.pointerMarkerPulseDuration)
-                    .repeatForever(autoreverses: true), value: isPulsing)
-        .onAppear { isPulsing = true }
+        // Пульсация «вниз-вверх»: ускорение вниз, микропауза, возврат вверх.
+        .offset(y: bobOffset)
+        .onAppear { startBobbing() }
         .contentShape(Rectangle())
         .accessibilityLabel("Маркер-указатель")
+    }
+
+    private func startBobbing() {
+        bobOffset = 0
+        withAnimation(.easeIn(duration: HUDTheme.pointerBobDownDuration)) {
+            bobOffset = HUDTheme.pointerBobDistance
+        }
+        withAnimation(.easeOut(duration: HUDTheme.pointerBobUpDuration)
+            .delay(HUDTheme.pointerBobDownDuration + HUDTheme.pointerBobPause)) {
+            bobOffset = 0
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + HUDTheme.pointerBobCycle) {
+            startBobbing()
+        }
     }
 }
 

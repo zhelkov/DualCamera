@@ -115,12 +115,12 @@ enum PhotoMerger {
 
     private static func applyExposure(_ ev: Float, to image: UIImage) throws -> UIImage {
         guard let source = CIImage(image: image) else { throw CameraError.captureFailed }
-        let strength = Float(min(max(ev / 3, 0), 1))
+        let strength = Float(min(max(ev / 2.2, 0), 1))
         var adjusted = source.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: ev])
         adjusted = adjusted
-            .applyingFilter("CINoiseReduction", parameters: ["inputNoiseLevel": 0.045 + 0.055 * strength,
-                                                             "inputSharpness": 0.4 - 0.2 * strength])
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 0.4 + 0.9 * strength])
+            .applyingFilter("CINoiseReduction", parameters: ["inputNoiseLevel": 0.04 + 0.04 * strength,
+                                                             "inputSharpness": 0.6])
+            .applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: 0.5 - 0.2 * strength])
         let extent = adjusted.extent.integral
         guard let cgImage = filterContext.createCGImage(adjusted, from: extent) else {
             throw CameraError.filterProcessingFailed

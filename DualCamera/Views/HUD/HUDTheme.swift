@@ -220,6 +220,14 @@ enum HUDTheme {
     static let pointerMarkerSize: CGFloat = 52
     static let pointerMarkerPulseScale: CGFloat = 1.08
     static let pointerMarkerPulseDuration: TimeInterval = 0.55
+    /// Пульсация руки: ход вниз, микропауза, возврат вверх с ускорением.
+    static let pointerBobDistance: CGFloat = 5
+    static let pointerBobDownDuration: TimeInterval = 0.32
+    static let pointerBobPause: TimeInterval = 0.12
+    static let pointerBobUpDuration: TimeInterval = 0.28
+    static var pointerBobCycle: TimeInterval {
+        pointerBobDownDuration + pointerBobPause + pointerBobUpDuration + 0.25
+    }
     /// Во сколько раз толще обводка руки в готовом файле, чтобы она читалась как залитая.
     static let pointerMarkerMediaStrokeScale: CGFloat = 2.6
     /// Толщина красной обводки руки на экране.

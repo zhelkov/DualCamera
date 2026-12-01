@@ -83,6 +83,8 @@ struct DrawingElement: Identifiable, Equatable {
         case arrow(from: CGPoint, to: CGPoint)
         /// Текст: точка привязки — левый верхний угол, размер — доля ширины холста.
         case text(value: String, origin: CGPoint, fontSize: CGFloat)
+        /// Указатель-рука: залитая фигура с обводкой в заданном прямоугольнике.
+        case hand(rect: CGRect)
     }
 
     var boundingBox: CGRect {
@@ -103,6 +105,8 @@ struct DrawingElement: Identifiable, Equatable {
         case .text(let value, let origin, let fontSize):
             return CGRect(origin: origin,
                           size: DrawingElement.textSize(value, fontSize: fontSize))
+        case .hand(let rect):
+            return rect
         }
     }
 
@@ -288,6 +292,8 @@ final class DrawingEngine {
             return .text(value: value,
                          origin: CGPoint(x: origin.x + delta.x, y: origin.y + delta.y),
                          fontSize: fontSize)
+        case .hand(let rect):
+            return .hand(rect: rect.offsetBy(dx: delta.x, dy: delta.y))
         }
     }
 
@@ -312,6 +318,10 @@ final class DrawingEngine {
             return .text(value: value,
                          origin: map(origin),
                          fontSize: fontSize * max(scaleX, 0.2))
+        case .hand(let rect):
+            return .hand(rect: CGRect(origin: map(rect.origin),
+                                      size: CGSize(width: rect.width * scaleX,
+                                                   height: rect.height * scaleY)).standardized)
         }
     }
 
