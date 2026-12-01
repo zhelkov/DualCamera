@@ -60,7 +60,9 @@ struct PointerMarkerView: View {
             PointingHandShape()
                 .fill(color)
             PointingHandShape()
-                .stroke(Color.black.opacity(0.4), lineWidth: 1)
+                .stroke(.red, style: StrokeStyle(lineWidth: HUDTheme.pointerMarkerOutlineWidth,
+                                                 lineCap: .round,
+                                                 lineJoin: .round))
         }
         .frame(width: HUDTheme.pointerMarkerSize, height: HUDTheme.pointerMarkerSize)
         .scaleEffect(isPulsing ? HUDTheme.pointerMarkerPulseScale : 1)

@@ -149,7 +149,23 @@ final class TeleprompterController {
         guard words > 0, speed > 0 else { return 0 }
         let seconds = Double(textHeight(textWidth: textWidth)) / speed
         guard seconds > 0.5 else { return 0 }
-        return Int((Double(words) / seconds * 60).rounded())
+        let raw = Double(words) / seconds * 60
+        return Self.wordsPerMinute(rawSpeed: raw)
+    }
+
+    /// Обратная калибровка: показывает заявленный темп, а не скорректированный.
+    static func wordsPerMinute(rawSpeed raw: Double) -> Int {
+        var best = HUDTheme.teleprompterMinimumWordsPerMinute
+        var bestDistance = Double.greatestFiniteMagnitude
+        for value in HUDTheme.teleprompterMinimumWordsPerMinute...HUDTheme.teleprompterMaximumWordsPerMinute {
+            let scaled = Double(value) * paceCorrection(forWordsPerMinute: value)
+            let distance = abs(scaled - raw)
+            if distance < bestDistance {
+                bestDistance = distance
+                best = value
+            }
+        }
+        return best
     }
 
     /// Темп в границах ползунка скорости.
@@ -182,8 +198,26 @@ final class TeleprompterController {
         let words = max(wordCount, 1)
         let height = max(textHeight(textWidth: textWidth), fontSize * HUDTheme.teleprompterLineHeightFactor)
         let pointsPerSecond = Double(height) * Double(target) / (Double(words) * 60)
-        speed = min(max(pointsPerSecond, HUDTheme.teleprompterMinimumSpeed),
+        // Поправка по замерам: на малых темпах прокрутка шла быстрее заявленной.
+        let corrected = pointsPerSecond * Self.paceCorrection(forWordsPerMinute: target)
+        speed = min(max(corrected, HUDTheme.teleprompterMinimumSpeed),
                     HUDTheme.teleprompterMaximumSpeed)
+    }
+
+    /// Коэффициент калибровки по замерам пользователя:
+    /// слайдер 100 → фактически 124 сл/мин, 150 → 158, 250 → 250.
+    static func paceCorrection(forWordsPerMinute value: Int) -> Double {
+        let points: [(Int, Double)] = [(100, 0.81), (150, 0.95), (250, 1.0)]
+        if value <= points[0].0 { return points[0].1 }
+        if let last = points.last, value >= last.0 { return last.1 }
+        for index in 0..<(points.count - 1) {
+            let lower = points[index]
+            let upper = points[index + 1]
+            guard value <= upper.0 else { continue }
+            let t = Double(value - lower.0) / Double(upper.0 - lower.0)
+            return lower.1 + (upper.1 - lower.1) * t
+        }
+        return 1
     }
 
     var wordCount: Int {

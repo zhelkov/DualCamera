@@ -82,6 +82,13 @@ enum DrawingRenderer {
                 cg.addLine(to: end)
             }
             cg.strokePath()
+
+        case .text(let value, let origin, let fontSize):
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: fontSize * size.width, weight: .semibold),
+                .foregroundColor: element.color.uiColor
+            ]
+            (value as NSString).draw(at: denorm(origin, size), withAttributes: attributes)
         }
     }
 

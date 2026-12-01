@@ -25,6 +25,10 @@ struct ContentView: View {
     @State private var settings = CameraSettings()
     @Environment(\.scenePhase) private var scenePhase
     @State private var pipOffset: CGSize = .zero
+    /// Доля меньшей стороны поля кадра, которую занимает окно PiP.
+    @State private var pipWidthFraction: CGFloat = 0.3
+    @State private var isPipSizePanelVisible = false
+    @State private var pipSizeHideWorkItem: DispatchWorkItem?
     /// Размер родительского поля кадра — окно PiP паркуется от его границ.
     @State private var pipFieldSize: CGSize = .zero
     @State private var photoOverlayOffset: CGSize = .zero
@@ -295,22 +299,60 @@ struct ContentView: View {
 
                 if settings.dateTimeEnabled {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text(dateTimeString(context.date))
-                            .font(.system(size: HUDTheme.cameraDateTimeFontSize,
-                                          weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white)
-                            .frame(width: guideWidth, height: guideHeight, alignment: .bottomTrailing)
-                            .offset(x: -HUDTheme.cameraDateTimeEdgeInset,
-                                    y: -HUDTheme.cameraDateTimeEdgeInset)
-                            .position(x: guideRect.midX,
-                                      y: guideRect.midY)
-                            .allowsHitTesting(false)
+                        let text = dateTimeString(context.date)
+                        if isDeviceLandscape {
+                            landscapeDateTime(text, in: previewRect)
+                        } else {
+                            Text(text)
+                                .font(dateTimeFont)
+                                .foregroundStyle(.white)
+                                .frame(width: guideRect.width,
+                                       height: guideRect.height,
+                                       alignment: .bottomTrailing)
+                                .offset(x: -HUDTheme.cameraDateTimeEdgeInset,
+                                        y: -HUDTheme.cameraDateTimeEdgeInset)
+                                .position(x: guideRect.midX,
+                                          y: guideRect.midY)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
             }        }
         .ignoresSafeArea()
         .accessibilityElement(children: .contain)
         .allowsHitTesting(false)
+    }
+
+    private var dateTimeFont: Font {
+        .system(size: HUDTheme.cameraDateTimeFontSize, weight: .medium, design: .monospaced)
+    }
+
+    /// В ландшафте дата и время повёрнуты и стоят в углу кадра,
+    /// который пользователь видит правым нижним.
+    @ViewBuilder
+    private func landscapeDateTime(_ text: String, in rect: CGRect) -> some View {
+        let width = Self.dateTimeTextWidth(text)
+        let inset = HUDTheme.cameraDateTimeEdgeInset
+        let side = HUDTheme.statusLabelsLandscapeTextHeight / 2
+        let isLeft = deviceOrientation != .landscapeRight
+        Text(text)
+            .font(dateTimeFont)
+            .foregroundStyle(.white)
+            .fixedSize()
+            .rotationEffect(.degrees(isLeft ? 90 : -90))
+            .position(x: isLeft
+                      ? rect.minX + inset + side
+                      : rect.maxX - inset - side,
+                      y: isLeft
+                      ? rect.maxY - inset - width / 2
+                      : rect.minY + inset + width / 2)
+            .allowsHitTesting(false)
+    }
+
+    private static func dateTimeTextWidth(_ text: String) -> CGFloat {
+        let font = UIFont.monospacedSystemFont(ofSize: HUDTheme.cameraDateTimeFontSize,
+                                               weight: .medium)
+        return ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
     /// Телесуфлёр: блок демонстрации, пульт управления и блок ввода текста.
@@ -569,7 +611,7 @@ struct ContentView: View {
             // Размер самой картинки PiP (портретный) и размер её окна на экране.
             // В ландшафте окно повёрнуто на 90°, поэтому стороны меняются местами,
             // иначе повёрнутый прямоугольник обрезается.
-            let pipContentSize = Self.pipSize(for: camera.pipShape, in: fieldRect.size, widthFraction: 0.3)
+            let pipContentSize = Self.pipSize(for: camera.pipShape, in: fieldRect.size, widthFraction: pipWidthFraction)
             let pipSlotSize = isDeviceLandscape
                 ? CGSize(width: pipContentSize.height, height: pipContentSize.width)
                 : pipContentSize
@@ -600,6 +642,7 @@ struct ContentView: View {
                                          slot: frames.secondary,
                                          radius: pipRadius)
                             .gesture(pipDrag)
+                            .simultaneousGesture(pipLongPress)
                             .simultaneousGesture(focusTap(
                                 in: frames.secondary.size,
                                 origin: CGPoint(x: frames.secondary.minX, y: frames.secondary.minY),
@@ -620,6 +663,7 @@ struct ContentView: View {
                                          slot: frames.secondary,
                                          radius: pipRadius)
                             .gesture(pipDrag)
+                            .simultaneousGesture(pipLongPress)
                             .simultaneousGesture(focusTap(
                                 in: frames.secondary.size,
                                 origin: CGPoint(x: frames.secondary.minX, y: frames.secondary.minY),
@@ -801,6 +845,14 @@ struct ContentView: View {
             }
     }
 
+    /// Долгое нажатие по окну второй камеры открывает ползунок размера PiP.
+    private var pipLongPress: some Gesture {
+        LongPressGesture(minimumDuration: 0.5, maximumDistance: 10)
+            .onEnded { _ in
+                showPipSizePanel()
+            }
+    }
+
     /// Не даёт утащить картинку так, чтобы внутри полотна появился её край.
     private func clampPhotoInnerOffset(_ offset: CGSize, photo: UIImage?) -> CGSize {
         guard let photo, previewSize.width > 0, previewSize.height > 0 else { return offset }
@@ -894,7 +946,7 @@ struct ContentView: View {
                 if focusGestureStartDate == nil {
                     focusGestureStartDate = Date()
                     isFocusLockTriggered = false
-                    scheduleFocusLock(at: value.startLocation, origin: origin, target: target)
+                    scheduleFocusLock(at: value.startLocation, size: size, origin: origin, target: target)
                 } else if hypot(value.translation.width, value.translation.height)
                             > HUDTheme.focusTapMovementThreshold {
                     cancelPendingFocusLock()
@@ -910,18 +962,30 @@ struct ContentView: View {
                     isFocusLockTriggered = false
                     return
                 }
+                // У самого края кадра касание не наводит фокус: так промахи
+                // по кнопкам управления не сбивают экспозицию.
+                guard Self.isFocusablePoint(value.startLocation, in: size) else { return }
                 applyFocus(at: value.startLocation, origin: origin, target: target, lock: false)
             }
+    }
+
+    /// Точка не ближе `focusEdgeExclusion` к границам кадра.
+    private static func isFocusablePoint(_ point: CGPoint, in size: CGSize) -> Bool {
+        let inset = HUDTheme.focusEdgeExclusion
+        return point.x >= inset && point.x <= size.width - inset
+            && point.y >= inset && point.y <= size.height - inset
     }
 
     /// Блокировка AE/AF срабатывает по истечении времени долгого нажатия,
     /// не дожидаясь, пока пользователь отпустит палец.
     private func scheduleFocusLock(at point: CGPoint,
+                                   size: CGSize,
                                    origin: CGPoint,
                                    target: VideoFilterTarget) {
         cancelPendingFocusLock()
         let workItem = DispatchWorkItem {
             guard focusGestureStartDate != nil else { return }
+            guard Self.isFocusablePoint(point, in: size) else { return }
             isFocusLockTriggered = true
             applyFocus(at: point, origin: origin, target: target, lock: true)
         }
@@ -1112,6 +1176,7 @@ struct ContentView: View {
     private func capturePhoto() {
         camera.captureBothCameras(elements: mediaDrawingElements(),
                                   pipOffsetFraction: mediaPipOffsetFraction(for: pipOffset),
+                                  pipWidthFraction: pipWidthFraction,
                                   photoOverlayOffsetFraction: photoOverlayOffsetFraction,
                                   photoOverlayWidthFraction: importedImageWidthFraction,
                                   photoOverlayInnerScale: importedPhotoInnerScale,
@@ -1237,6 +1302,12 @@ struct ContentView: View {
                                  + HUDTheme.zoomControlFixedHeight
                                  - panelExtraBottomInset(panel))
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else if isPipSizePanelVisible {
+                    pipSizePanel
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, HUDTheme.bottomStripMinimumHeight
+                                 + HUDTheme.zoomControlFixedHeight)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -1246,6 +1317,75 @@ struct ContentView: View {
 
     private func panelExtraBottomInset(_ panel: ActivePanel) -> CGFloat {
         panel == .adjustment(.whiteBalance) ? 12 : 0
+    }
+
+    /// Размер окна PiP: доля меньшей стороны поля кадра.
+    private var pipSizePanel: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("Размер второй камеры")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                Spacer(minLength: 0)
+                Text("\(Int((pipWidthFraction * 100).rounded())) %")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(HUDTheme.yellow)
+                    .monospacedDigit()
+            }
+            Slider(value: Binding(get: { Double(pipWidthFraction) },
+                                  set: { updatePipWidthFraction(CGFloat($0)) }),
+                   in: HUDTheme.pipMinimumWidthFraction...HUDTheme.pipMaximumWidthFraction)
+                .tint(HUDTheme.yellow)
+            HStack {
+                Button {
+                    closePipSizePanel()
+                } label: {
+                    Text("Готово")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(HUDTheme.yellow)
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 0)
+            }
+        }
+        .panelBackground()
+    }
+
+    private func updatePipWidthFraction(_ value: CGFloat) {
+        pipWidthFraction = min(max(value, HUDTheme.pipMinimumWidthFraction),
+                               HUDTheme.pipMaximumWidthFraction)
+        pipOffset = .zero
+        camera.updatePipOffsetFraction(pipMediaFraction, widthFraction: pipWidthFraction)
+        schedulePipSizePanelHide()
+    }
+
+    /// Долгий тап по окну второй камеры показывает ползунок размера.
+    private func showPipSizePanel() {
+        guard camera.layout == .pip, camera.isSecondaryCameraVisible else { return }
+        if settings.hapticsEnabled { Haptics.selection() }
+        withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
+            isPipSizePanelVisible = true
+        }
+        schedulePipSizePanelHide()
+    }
+
+    private func schedulePipSizePanelHide() {
+        pipSizeHideWorkItem?.cancel()
+        let workItem = DispatchWorkItem {
+            withAnimation(.easeOut(duration: HUDTheme.stateTransitionDuration)) {
+                isPipSizePanelVisible = false
+            }
+        }
+        pipSizeHideWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: workItem)
+    }
+
+    private func closePipSizePanel() {
+        pipSizeHideWorkItem?.cancel()
+        pipSizeHideWorkItem = nil
+        withAnimation(.easeOut(duration: HUDTheme.stateTransitionDuration)) {
+            isPipSizePanelVisible = false
+        }
     }
 
     @ViewBuilder
@@ -1467,6 +1607,7 @@ struct ContentView: View {
                     onStartRecording: {
                         camera.startRecording(elements: mediaDrawingElements(),
                                               pipOffsetFraction: mediaPipOffsetFraction(for: pipOffset),
+                                              pipWidthFraction: pipWidthFraction,
                                               photoOverlayOffsetFraction: photoOverlayOffsetFraction,
                                               photoOverlayWidthFraction: importedImageWidthFraction,
                                               photoOverlayInnerScale: importedPhotoInnerScale,

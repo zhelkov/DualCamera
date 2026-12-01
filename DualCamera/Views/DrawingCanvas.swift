@@ -3,6 +3,9 @@ import SwiftUI
 /// Слой рисования поверх камеры: штрихи и фигуры в нормализованных координатах.
 struct DrawingCanvas: View {
     let engine: DrawingEngine
+    @State private var pendingTextPoint: CGPoint?
+    @State private var pendingText = ""
+    @State private var isTextPromptVisible = false
 
     var body: some View {
         // Читаем элементы в body, чтобы SwiftUI отслеживал изменения.
@@ -33,10 +36,26 @@ struct DrawingCanvas: View {
                             engine.update(at: point)
                         }
                     }
-                    .onEnded { _ in
+                    .onEnded { value in
+                        let point = Self.normalized(value.startLocation, in: geo.size)
                         engine.end(canvasSize: geo.size)
+                        guard engine.toolMode == .text,
+                              hypot(value.translation.width, value.translation.height) < 8 else { return }
+                        pendingTextPoint = point
+                        pendingText = ""
+                        isTextPromptVisible = true
                     }
             )
+            .alert("Текст на рисунке", isPresented: $isTextPromptVisible) {
+                TextField("Введите текст", text: $pendingText)
+                Button("Отмена", role: .cancel) { pendingTextPoint = nil }
+                Button("Добавить") {
+                    if let point = pendingTextPoint {
+                        engine.addText(pendingText, at: point, canvasSize: geo.size)
+                    }
+                    pendingTextPoint = nil
+                }
+            }
         }
     }
 
@@ -73,6 +92,12 @@ struct DrawingCanvas: View {
                 path.addLine(to: end)
             }
             context.stroke(path, with: shading, style: style)
+
+        case .text(let value, let origin, let fontSize):
+            let text = Text(value)
+                .font(.system(size: fontSize * size.width, weight: .semibold))
+                .foregroundStyle(element.color.color)
+            context.draw(context.resolve(text), at: denorm(origin, size), anchor: .topLeading)
         }
     }
 

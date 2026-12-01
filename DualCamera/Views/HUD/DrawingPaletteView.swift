@@ -53,18 +53,33 @@ struct DrawingPaletteView: View {
             .frame(maxWidth: .infinity)
 
             HStack(spacing: HUDTheme.drawingAdjustmentSpacing) {
-                CompactBrushSlider(value: $engine.brushWidth,
-                                    range: HUDTheme.drawingMinimumBrushWidth...HUDTheme.drawingMaximumBrushWidth)
-                    .frame(width: HUDTheme.drawingBrushSliderWidth,
-                           height: HUDTheme.drawingActionButtonSize)
-                    .accessibilityLabel("Толщина кисти")
+                if engine.toolMode == .text {
+                    CompactBrushSlider(value: $engine.textFontSize,
+                                        range: HUDTheme.drawingMinimumTextSize...HUDTheme.drawingMaximumTextSize)
+                        .frame(width: HUDTheme.drawingBrushSliderWidth,
+                               height: HUDTheme.drawingActionButtonSize)
+                        .accessibilityLabel("Размер шрифта")
 
-                Text("\(Int(engine.brushWidth))")
-                    .font(.system(size: HUDTheme.drawingBrushValueFontSize))
-                    .foregroundStyle(HUDTheme.drawingBrushValueColor)
-                    .frame(minWidth: HUDTheme.drawingBrushValueWidth)
-                    .monospacedDigit()
-                    .accessibilityHidden(true)
+                    Text("\(Int(engine.textFontSize))")
+                        .font(.system(size: HUDTheme.drawingBrushValueFontSize))
+                        .foregroundStyle(HUDTheme.drawingBrushValueColor)
+                        .frame(minWidth: HUDTheme.drawingBrushValueWidth)
+                        .monospacedDigit()
+                        .accessibilityHidden(true)
+                } else {
+                    CompactBrushSlider(value: $engine.brushWidth,
+                                        range: HUDTheme.drawingMinimumBrushWidth...HUDTheme.drawingMaximumBrushWidth)
+                        .frame(width: HUDTheme.drawingBrushSliderWidth,
+                               height: HUDTheme.drawingActionButtonSize)
+                        .accessibilityLabel("Толщина кисти")
+
+                    Text("\(Int(engine.brushWidth))")
+                        .font(.system(size: HUDTheme.drawingBrushValueFontSize))
+                        .foregroundStyle(HUDTheme.drawingBrushValueColor)
+                        .frame(minWidth: HUDTheme.drawingBrushValueWidth)
+                        .monospacedDigit()
+                        .accessibilityHidden(true)
+                }
 
                 Button {
                     playHaptic()

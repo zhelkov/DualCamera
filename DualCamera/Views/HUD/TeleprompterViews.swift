@@ -409,13 +409,13 @@ struct TeleprompterRemoteView: View {
                     }
                 }
             }
-            .frame(width: HUDTheme.teleprompterRemoteCornerHitSize,
-                   height: HUDTheme.teleprompterRemoteCornerHitSize)
+            .frame(width: HUDTheme.teleprompterDotsHitSize,
+                   height: HUDTheme.teleprompterDotsHitSize)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .position(x: HUDTheme.teleprompterRemoteCornerInset + HUDTheme.teleprompterRemoteCornerHitSize / 2,
-                  y: HUDTheme.teleprompterRemoteCornerInset + HUDTheme.teleprompterRemoteCornerHitSize / 2)
+        .position(x: HUDTheme.teleprompterRemoteCornerInset + HUDTheme.teleprompterDotsHitSize / 2,
+                  y: HUDTheme.teleprompterRemoteCornerInset + HUDTheme.teleprompterDotsHitSize / 2)
         .accessibilityLabel("Вернуться к вводу текста и скрыть пульт")
     }
 

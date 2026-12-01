@@ -22,6 +22,9 @@ enum HUDTheme {
     static let pipPreviewInset: CGFloat = 16
     /// Отступ припаркованного окна PiP от границ кадра.
     static let pipParkInset: CGFloat = 3
+    /// Границы размера окна PiP (доля меньшей стороны поля кадра).
+    static let pipMinimumWidthFraction: CGFloat = 0.14
+    static let pipMaximumWidthFraction: CGFloat = 0.6
 
     static let topStripMinimumHeight: CGFloat = 54
     static let bottomStripMinimumHeight: CGFloat = 110
@@ -93,6 +96,8 @@ enum HUDTheme {
     static let drawingAdjustmentSpacing: CGFloat = 10
     static let drawingMinimumBrushWidth: CGFloat = 2
     static let drawingMaximumBrushWidth: CGFloat = 20
+    static let drawingMinimumTextSize: CGFloat = 12
+    static let drawingMaximumTextSize: CGFloat = 64
     static let drawingBrushSliderWidth: CGFloat = 112
     static let drawingBrushThumbSize: CGFloat = 14
     static let drawingBrushValueFontSize: CGFloat = 11
@@ -206,16 +211,24 @@ enum HUDTheme {
     static let teleprompterRemoteAxisInset: CGFloat = 26
     static let teleprompterRemoteCornerInset: CGFloat = 4
     static let teleprompterRemoteCornerHitSize: CGFloat = 26
+    /// Увеличенная зона нажатия кнопки из шести точек: перекрывает все точки.
+    static let teleprompterDotsHitSize: CGFloat = 46
+    /// Высота строки повёрнутого текста (дата/время в ландшафте).
+    static let statusLabelsLandscapeTextHeight: CGFloat = 13
     static let frontLightOverlayOpacity: CGFloat = 0.92
     static let frontLightTransitionDuration: TimeInterval = 0.18
     static let pointerMarkerSize: CGFloat = 52
     static let pointerMarkerPulseScale: CGFloat = 1.08
-    static let pointerMarkerPulseDuration: TimeInterval = 1.1
+    static let pointerMarkerPulseDuration: TimeInterval = 0.55
     /// Во сколько раз толще обводка руки в готовом файле, чтобы она читалась как залитая.
     static let pointerMarkerMediaStrokeScale: CGFloat = 2.6
+    /// Толщина красной обводки руки на экране.
+    static let pointerMarkerOutlineWidth: CGFloat = 1.4
     static let pointerMarkerEdgeInset: CGFloat = 20
     static let pointerIconSize: CGFloat = 21
     static let focusTapMovementThreshold: CGFloat = 12
+    /// Зона у краёв кадра, где касание не наводит фокус (защита от промахов по кнопкам).
+    static let focusEdgeExclusion: CGFloat = 9
     static let focusLockLongPressDuration: TimeInterval = 0.55
     static let focusIndicatorDuration: TimeInterval = 2
     static let focusReticleSize: CGFloat = 76

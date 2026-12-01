@@ -408,6 +408,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     /// Снимает фото одновременно с обеих камер, склеивает и накладывает рисунок.
     func captureBothCameras(elements: [DrawingElement] = [],
                             pipOffsetFraction: CGSize = .zero,
+                            pipWidthFraction: CGFloat = 0.3,
                             photoOverlayOffsetFraction: CGSize = .zero,
                             photoOverlayWidthFraction: CGFloat = 0.3,
                             photoOverlayInnerScale: CGFloat = 1,
@@ -427,6 +428,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                 do {
                     let result = try await self.captureAndMerge(elements: elements,
                                                                 pipOffsetFraction: pipOffsetFraction,
+                                                                pipWidthFraction: pipWidthFraction,
                                                                 photoOverlayOffsetFraction: photoOverlayOffsetFraction,
                                                                 photoOverlayWidthFraction: photoOverlayWidthFraction,
                                                                 photoOverlayInnerScale: photoOverlayInnerScale,
@@ -1163,6 +1165,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     /// `elements` — рисунок, который вшивается в видео (снимок на момент старта).
     func startRecording(elements: [DrawingElement] = [],
                         pipOffsetFraction: CGSize = .zero,
+                        pipWidthFraction: CGFloat = 0.3,
                         photoOverlayOffsetFraction: CGSize = .zero,
                         photoOverlayWidthFraction: CGFloat = 0.3,
                         photoOverlayInnerScale: CGFloat = 1,
@@ -1194,7 +1197,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             self.isRecording = true
             self.recordingDuration = 0
             self.startRecordingTimer(initialOffsetFraction: pipOffsetFraction,
-                                     widthFraction: 0.3,
+                                     widthFraction: pipWidthFraction,
                                      elements: elements,
                                      photoOffsetFraction: photoOverlayOffsetFraction,
                                      photoWidthFraction: photoOverlayWidthFraction,
@@ -2140,6 +2143,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
 
     private func captureAndMerge(elements: [DrawingElement],
                                  pipOffsetFraction: CGSize,
+                                 pipWidthFraction: CGFloat,
                                  photoOverlayOffsetFraction: CGSize,
                                  photoOverlayWidthFraction: CGFloat,
                                  photoOverlayInnerScale: CGFloat,
@@ -2179,6 +2183,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                                            filterTarget: filterTarget,
                                            outputAspectRatio: outputAspectRatio,
                                            pipOffsetFraction: pipOffsetFraction,
+                                           pipWidthFraction: pipWidthFraction,
                                            photoOverlay: importedPhoto,
                                            photoOverlayOffsetFraction: photoOverlayOffsetFraction,
                                            photoOverlayWidthFraction: photoOverlayWidthFraction,
@@ -2392,7 +2397,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                     frameRate: outputCaptureSettings.frameRate,
                     mirrorFrontCamera: outputImportedVideoURL == nil,
                     pipOffsetFraction: outputOffset,
-                    pipWidthFraction: 0.3,
+                    pipWidthFraction: recordingPipWidthFraction,
                     pipPositionKeyframes: pipKeyframes,
                     layoutKeyframes: layoutKeyframes,
                     cameraSwapKeyframes: cameraSwapKeyframes,
@@ -2548,7 +2553,19 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
 
     private static func tempMovieURL(camera: String) -> URL {
         FileManager.default.temporaryDirectory
-            .appendingPathComponent("dualcamera-\(camera)-\(UUID().uuidString).mov")
+            .appendingPathComponent("\(videoBaseName(camera: camera)).mov")
+    }
+
+    /// Имя итогового видео в стиле фото: `dualcamera-video_20261201_185844`.
+    private static func videoBaseName(camera: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        let stamp = formatter.string(from: Date())
+        if camera == "live-composite" || camera == "merged" {
+            return "dualcamera-video_\(stamp)"
+        }
+        return "dualcamera-\(camera)_\(stamp)"
     }
 
     private static func removeTemporaryFiles(_ urls: [URL]) {
@@ -2718,9 +2735,14 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             source = source.applyingFilter("CIExposureAdjust", parameters: [
                 kCIInputEVKey: exposureEV
             ])
+            // Чем сильнее поднята экспозиция, тем больше зерна: давим шум ступенчато.
+            let strength = Float(min(max(exposureEV / Self.frontNightMaxEV, 0), 1))
             source = source.applyingFilter("CINoiseReduction", parameters: [
-                "inputNoiseLevel": 0.02,
-                "inputSharpness": 0.4
+                "inputNoiseLevel": 0.045 + 0.055 * strength,
+                "inputSharpness": 0.4 - 0.2 * strength
+            ])
+            source = source.applyingFilter("CIGaussianBlur", parameters: [
+                kCIInputRadiusKey: 0.4 + 0.9 * strength
             ])
         }
         let filtered = try filter.applying(to: source)

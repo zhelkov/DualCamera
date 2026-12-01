@@ -44,7 +44,7 @@ enum DrawColor: String, CaseIterable, Identifiable, Equatable {
 
 /// Инструмент рисования.
 enum ToolMode: String, CaseIterable, Identifiable {
-    case pen, rectangle, arrow, select
+    case pen, rectangle, arrow, text, select
 
     var id: String { rawValue }
 
@@ -53,6 +53,7 @@ enum ToolMode: String, CaseIterable, Identifiable {
         case .pen: return "Кисть"
         case .rectangle: return "Прямоугольник"
         case .arrow: return "Стрелка"
+        case .text: return "Текст"
         case .select: return "Выбор"
         }
     }
@@ -62,6 +63,7 @@ enum ToolMode: String, CaseIterable, Identifiable {
         case .pen: return "pencil"
         case .rectangle: return "rectangle"
         case .arrow: return "arrow.up.right"
+        case .text: return "textformat"
         case .select: return "cursorarrow.motionlines"
         }
     }
@@ -79,6 +81,8 @@ struct DrawingElement: Identifiable, Equatable {
         case stroke(points: [CGPoint])
         case rectangle(rect: CGRect)
         case arrow(from: CGPoint, to: CGPoint)
+        /// Текст: точка привязки — левый верхний угол, размер — доля ширины холста.
+        case text(value: String, origin: CGPoint, fontSize: CGFloat)
     }
 
     var boundingBox: CGRect {
@@ -96,7 +100,18 @@ struct DrawingElement: Identifiable, Equatable {
         case .arrow(let from, let to):
             return CGRect(x: min(from.x, to.x), y: min(from.y, to.y),
                           width: abs(to.x - from.x), height: abs(to.y - from.y))
+        case .text(let value, let origin, let fontSize):
+            return CGRect(origin: origin,
+                          size: DrawingElement.textSize(value, fontSize: fontSize))
         }
+    }
+
+    /// Оценка габаритов текста: по ширине холста (символ ≈ 0.56 кегля).
+    static func textSize(_ value: String, fontSize: CGFloat) -> CGSize {
+        let lines = value.split(separator: "\n", omittingEmptySubsequences: false)
+        let longest = lines.map(\.count).max() ?? value.count
+        return CGSize(width: CGFloat(max(longest, 1)) * fontSize * 0.56,
+                      height: CGFloat(max(lines.count, 1)) * fontSize * 1.32)
     }
 }
 
@@ -113,6 +128,8 @@ final class DrawingEngine {
     var selectedColor: DrawColor = .white
     /// Толщина кисти в пунктах (на холсте превью).
     var brushWidth: CGFloat = 6
+    /// Размер шрифта инструмента «Текст» в пунктах.
+    var textFontSize: CGFloat = 24
 
     /// Элемент, который создаётся прямо сейчас (черновик).
     private(set) var draftElement: DrawingElement?
@@ -151,9 +168,22 @@ final class DrawingEngine {
             draftElement = make(.rectangle(rect: CGRect(origin: point, size: .zero)), canvasSize: canvasSize)
         case .arrow:
             draftElement = make(.arrow(from: point, to: point), canvasSize: canvasSize)
+        case .text:
+            // Текст добавляется после ввода строки — жест только фиксирует точку.
+            draftElement = nil
         case .select:
             beginSelectDrag(at: point, canvasSize: canvasSize)
         }
+    }
+
+    /// Добавляет текстовый элемент в точке касания.
+    func addText(_ value: String, at point: CGPoint, canvasSize: CGSize) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, canvasSize.width > 0 else { return }
+        let fontSize = textFontSize / canvasSize.width
+        elements.append(DrawingElement(kind: .text(value: trimmed, origin: point, fontSize: fontSize),
+                                       color: selectedColor,
+                                       lineWidth: normalizedWidth(canvasSize: canvasSize)))
     }
 
     // MARK: - Жест: продолжение
@@ -172,6 +202,8 @@ final class DrawingEngine {
             guard var el = draftElement, case .arrow(let from, _) = el.kind else { return }
             el.kind = .arrow(from: from, to: point)
             draftElement = el
+        case .text:
+            break
         case .select:
             updateSelectDrag(to: point)
         }
@@ -190,7 +222,7 @@ final class DrawingEngine {
             if let el = draftElement, el.boundingBox.width > 0.005 || el.boundingBox.height > 0.005 {
                 elements.append(el)
             }
-        case .select:
+        case .text, .select:
             dragMode = .none
             dragStartElement = nil
         }
@@ -252,6 +284,10 @@ final class DrawingEngine {
         case .arrow(let from, let to):
             return .arrow(from: CGPoint(x: from.x + delta.x, y: from.y + delta.y),
                           to: CGPoint(x: to.x + delta.x, y: to.y + delta.y))
+        case .text(let value, let origin, let fontSize):
+            return .text(value: value,
+                         origin: CGPoint(x: origin.x + delta.x, y: origin.y + delta.y),
+                         fontSize: fontSize)
         }
     }
 
@@ -272,6 +308,10 @@ final class DrawingEngine {
                                                          height: rect.height * scaleY)).standardized)
         case .arrow(let from, let to):
             return .arrow(from: map(from), to: map(to))
+        case .text(let value, let origin, let fontSize):
+            return .text(value: value,
+                         origin: map(origin),
+                         fontSize: fontSize * max(scaleX, 0.2))
         }
     }
 

@@ -611,8 +611,12 @@ enum VideoMerger {
     }
 
     private static func mergedMovieURL() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("dualcamera-merged-\(UUID().uuidString).mov")
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        let stamp = formatter.string(from: Date())
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("dualcamera-video_\(stamp).mov")
     }
 
     private static func normalizedCIImage(_ image: UIImage?) -> CIImage? {
