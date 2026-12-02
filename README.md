@@ -1,5 +1,27 @@
 # DualCamera
 
+## Актуальное состояние (1.8.79, build 128)
+
+Нативное iOS-приложение для одновременной съёмки с передней и задней камер (`AVCaptureMultiCamSession`). Устройство тестирования — iPhone 12, установка через AltStore, сборка в GitHub Actions.
+
+Что уже сделано и работает:
+
+- **Съёмка**: сплит (вертикальный/горизонтальный, граница перетаскивается) и PiP (прямоугольник/квадрат/круг, перетаскивание, парковка в угол, размер ползунком по долгому нажатию);
+- **Запись**: realtime-композитинг в один файл, звук, рисунок, фото-оверлей, дата/время, фильтры;
+- **Зум** 0,5×…5× с пресетами и заглушкой на время смены объектива;
+- **Тонкие настройки**: баланс белого (пресеты + ручная температура), ISO, выдержка, отсрочка затвора;
+- **Телесуфлёр**: редактор с темпом речи, блок демонстрации, перетаскиваемый пульт, сохранение настроек;
+- **Рисование**: кисть, прямоугольник, стрелка, текст, выбор/перемещение/масштаб, 6 цветов, толщина, undo/clear;
+- **Указатель-рука**: жёлтая заливка + красная обводка, покачивание вниз-вверх;
+- **Метаданные**: полноценный EXIF для фото и QuickTime-метаданные для видео (дата, GPS, модель, модуль камеры, выдержка/ISO/диафандра, фокусное);
+- **HUD**: свайп вниз скрывает панели с кнопками, любое касание возвращает.
+
+Открытые вопросы на момент 1.8.79:
+
+1. **Тактильные тики во время записи видео** не работают (в превью работают). Аудиосессия `.playAndRecord` глушит мотор; пробовали пересоздание движка, смену режима, системные отклики `AudioServicesPlaySystemSound(1519/1520)` — не помогло.
+2. **PiP в ландшафте** в готовом фото/видео: в 1.8.79 пересчёт координат переписан на фактический прямоугольник окна; требуется подтверждение на устройстве, что окно стоит в том же углу, что и в превью (если окажется зеркальным по вертикали — поменять местами ветки `landscapeLeft`/`landscapeRight` в `ContentView.mediaFraction`).
+3. **Текст на рисунке** — однострочный ввод через диалог; при необходимости многострочного нужен полноценный редактор.
+
 ## Stable rollback point
 
 - **Stable release before the real-time recording experiment:** `v1.7.12`.
@@ -24,6 +46,132 @@
 - Keep the experiment opt-in and test it on the iPhone 12 for output orientation, PiP placement/shape, overlays, audio, dropped frames, and long recordings before considering it a replacement.
 
 Нативное iOS-приложение (аналог MixCam) для одновременной съёмки с передней и задней камер через `AVCaptureMultiCamSession`.
+
+## Ночная обработка фронтальной камеры — как восстановить (удалена в 1.8.79)
+
+### Зачем она была и почему удалена
+
+Фронтальная камера в темноте давала очень тёмную и зернистую картинку. Автоматика устройства в MultiCam не справлялась, а **напрямую менять экспозицию устройства нельзя** — попытка `setExposureTargetBias` в темноте роняла приложение (SIGABRT), поэтому весь подъём был программным: измеряли среднюю яркость кадра и поднимали экспозицию фильтром Core Image плюс давили шум.
+
+Пользователь прошёл три итерации и в итоге попросил убрать обработку полностью: «опять всё размыто, пусть будет всё по умолчанию, ISO/WB/выдержку настрою вручную». В 1.8.79 обработка удалена целиком — превью, фото и видео идут без наших фильтров.
+
+### Что именно было удалено (ищите по этим именам — их в коде больше нет)
+
+| Место | Что было |
+|---|---|
+| `CameraManager` | поля `frontNightEV: Float`, `frontNightModeActive`, `isFrontNightMode`, `lastLumaCheck`, `frontNightMaxEV: Float = 2.2`, `lumaContext: CIContext`; функции `stopLowLightMonitoring()`, `updateFrontNightMode(from:)`, `averageLuma(of:)` |
+| `CameraManager` (превью) | в `schedulePreviewImage`/`makeFilteredPreviewImage` был параметр `exposureEV` и блок с `CIExposureAdjust` + `CINoiseReduction` + `CISharpenLuminance`; кадр превью готовился ещё и когда `nightBoost = frontNightEV > 0`, даже без фильтра |
+| `PhotoMerger` | параметр `frontExposureEV: Float = 0` в `merge(...)` и функция `applyExposure(_:to:)` |
+| `RealtimeCompositeRecorder` | поле `FrameState.frontExposureEV` и блок обработки `frontImage` в `compose(...)` |
+
+### Как восстановить: шаг 1 — измерение яркости и ступень EV
+
+Добавить в `CameraManager` (пример — последняя рабочая версия):
+
+```swift
+private var frontNightEV: Float = 0
+private var frontNightModeActive = false
+private(set) var isFrontNightMode = false
+private var lastLumaCheck = Date.distantPast
+static let frontNightMaxEV: Float = 2.2
+private let lumaContext = CIContext(options: [.cacheIntermediates: false])
+
+private func updateFrontNightMode(from buffer: CVPixelBuffer) {
+    let now = Date()
+    guard now.timeIntervalSince(lastLumaCheck) > 0.4 else { return }   // не чаще 2,5 раза в секунду
+    lastLumaCheck = now
+    guard let luma = averageLuma(of: buffer) else { return }
+    let target: Float
+    switch luma {
+    case ..<0.06: target = Self.frontNightMaxEV   // очень темно
+    case ..<0.11: target = 2.5
+    case ..<0.18: target = 2
+    case ..<0.27: target = 1.5
+    case ..<0.38: target = 0.8
+    default: target = 0                            // светло — не трогаем
+    }
+    // гистерезис 0.7 EV, иначе картинка мигает на границе ступеней
+    guard abs(target - frontNightEV) >= 0.7 else { return }
+    frontNightEV = target
+    let active = target > 0
+    guard active != frontNightModeActive else { return }
+    frontNightModeActive = active
+    updateOnMain { self.isFrontNightMode = active }
+}
+
+private func averageLuma(of buffer: CVPixelBuffer) -> Float? {
+    let image = CIImage(cvPixelBuffer: buffer)
+    guard image.extent.width > 0, image.extent.height > 0 else { return nil }
+    let scale = min(1, 64 / max(image.extent.width, image.extent.height))
+    let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    let filter = CIFilter(name: "CIAreaAverage", parameters: [
+        kCIInputImageKey: small,
+        kCIInputExtentKey: CIVector(cgRect: small.extent)
+    ])
+    guard let output = filter?.outputImage else { return nil }
+    var pixel = [UInt8](repeating: 0, count: 4)
+    lumaContext.render(output, toBitmap: &pixel, rowBytes: 4,
+                       bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                       format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+    let r = Float(pixel[0]) / 255, g = Float(pixel[1]) / 255, b = Float(pixel[2]) / 255
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+```
+
+Вызов повесить в обработчике кадров фронтальной камеры (там, где приходит `frontData.sampleBuffer`), сразу после получения буфера:
+
+```swift
+if let frontData, !frontDropped,
+   let buffer = CMSampleBufferGetImageBuffer(frontData.sampleBuffer) {
+    latestRealtimeFrontBuffer = buffer
+    currentFrontBuffer = buffer
+    updateFrontNightMode(from: buffer)        // ← вернуть эту строку
+}
+```
+
+### Как восстановить: шаг 2 — фильтры (последняя «резкая» версия)
+
+```swift
+let strength = Float(min(max(exposureEV / 2.2, 0), 1))    // 0…1 по глубине темноты
+var source = CIImage(cvPixelBuffer: buffer)
+source = source
+    .applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: exposureEV])
+    .applyingFilter("CINoiseReduction", parameters: [
+        "inputNoiseLevel": 0.04 + 0.04 * strength,
+        "inputSharpness": 0.6
+    ])
+    .applyingFilter("CISharpenLuminance", parameters: [
+        kCIInputSharpnessKey: 0.5 - 0.2 * strength
+    ])
+```
+
+Фронтальное превью нужно готовить не только при фильтре, но и при подъёме:
+
+```swift
+let nightBoost = frontNightEV > 0
+let frontNeedsImage = nightBoost || (filter != .original && previewCamera == .front)
+```
+
+Тот же фильтр-блок повторить в `PhotoMerger` (для фото) и в `RealtimeCompositeRecorder.compose` (для записи) — иначе превью светлое, а файл тёмный.
+
+### Варианты, которые уже проверялись на устройстве
+
+| Версия | Настройки | Результат по отзывам |
+|---|---|---|
+| до 1.8.76 | шумодав 0.02 / sharpness 0.4, без шарпена | зерно есть, картинка нормальной резкости |
+| 1.8.77 | шумодав 0.045–0.10, sharpness 0.4–0.2, **+ `CIGaussianBlur` 0.4–1.3** | зерно меньше, но «размыто, не резко» |
+| 1.8.78 | без блюра, шумодав 0.04–0.08 sharpness 0.6, `CISharpenLuminance` 0.5–0.3, предел 2.2 EV | всё ещё недостаточно резко |
+| 1.8.79 | всё удалено | «по умолчанию» |
+
+Полезно знать: `CIGaussianBlur` — главная причина «мыла», а `inputSharpness` у `CINoiseReduction` выше ~0.7 возвращает зерно. Подъём выше ~2,5 EV на фронтальной камере iPhone 12 практически не помогает — только плодит шум.
+
+### Подводные камни при восстановлении
+
+1. **Никогда не трогать экспозицию устройства** (`setExposureTargetBias`, `setExposureModeCustom`) в MultiCam — это уже роняло приложение в темноте. Только программная обработка кадра.
+2. Превью-кадры готовятся в `filterPreviewQueue` через семафор `filterPreviewSlot`: если обработка станет тяжелее, кадры будут отбрасываться (это нормально, но подъём частоты не даст).
+3. Фронтальная камера в MultiCam идёт в 640×480 — шумодав на таком кадре заметно «съедает» детали, поэтому разумнее ограничиться `CINoiseReduction` без блюра.
+4. Проверять надо все три пути сразу: превью, фото («Сохранить в Фото»), видео (запись → готовый файл). Расхождение = забыли один из трёх блоков.
+5. Если включать автоматику, обязательно оставить гистерезис (≥0.7 EV) и редкий опрос яркости (0.4 с), иначе лестница ступеней даёт мигание.
 
 ## Механика поворота и зеркалирования изображений
 
@@ -128,19 +276,26 @@
 
 ## Что внутри
 
-- `DualCamera/Models/CameraManager.swift` — ядро: настройка сессии, форматы, ручные соединения, захват и склейка.
-- `DualCamera/Models/CaptureLayout.swift` — раскладки (сплит / картинка в картинке).
-- `DualCamera/Models/PhotoCaptureDelegate.swift` — делегат одиночного снимка.
-- `DualCamera/Models/PhotoMerger.swift` — склейка двух фото в одно.
-- `DualCamera/Models/MovieCaptureDelegate.swift` — делегат записи видео-клипа.
-- `DualCamera/Models/VideoMerger.swift` — объединение двух клипов в один файл.
-- `DualCamera/Views/ContentView.swift` — экран с превью, кнопками фото и видео, переключением раскладки.
-- `DualCamera/Views/CameraPreviewView.swift` — обёртка `AVCaptureVideoPreviewLayer` для SwiftUI.
+- `DualCamera/Models/CameraManager.swift` — ядро: сессия, форматы, ручные соединения, зум, запись, фото, настройки изображения (WB/ISO/выдержка), метаданные.
+- `DualCamera/Models/CameraSettings.swift` — настройки съёмки и их сохранение в `UserDefaults` (включая параметры телесуфлёра).
+- `DualCamera/Models/CaptureLayout.swift`, `PipShape.swift`, `ImageAdjustments.swift` — раскладки, формы PiP, модели настроек изображения.
+- `DualCamera/Models/CaptureMetadata.swift` — модель/устройство/геопозиция, EXIF для фото (`PhotoMetadataExporter`), QuickTime-метаданные для видео, `LocationProvider`.
+- `DualCamera/Models/PhotoMerger.swift` — склейка двух фото (сплит, PiP, оверлеи, прозрачность, рисунок).
+- `DualCamera/Models/RealtimeCompositeRecorder.swift` — композитинг и запись видео на лету.
+- `DualCamera/Models/VideoMerger.swift`, `DualCameraVideoCompositor.swift` — склейка импортированного видео.
+- `DualCamera/Models/PhotoCaptureDelegate.swift`, `MovieCaptureDelegate.swift` — делегаты захвата (фото отдаёт и `photo.metadata`).
+- `DualCamera/Models/DrawingEngine.swift`, `DrawingRenderer.swift` — элементы рисунка (штрих, прямоугольник, стрелка, текст, рука) и их отрисовка в файл.
+- `DualCamera/Models/TeleprompterController.swift` — текст, шрифт/цвет/прозрачность, прокрутка, темп речи (слов/мин).
+- `DualCamera/Views/ContentView.swift` — главный экран: превью, PiP-логика и парковка, панели настроек, телесуфлёр, скрытие панелей, дата/время.
+- `DualCamera/Views/CameraPreviewView.swift` — обёртка `AVCaptureVideoPreviewLayer` (мгновенное изменение размера без анимации слоя).
+- `DualCamera/Views/DrawingCanvas.swift` — холст рисования, ввод текста по тапу.
 - `DualCamera/Views/MergedVideoView.swift` — показ и сохранение готового видео.
+- `DualCamera/Views/HUD/*` — `HUDTheme` (все размеры/цвета), `HUDOverlayView`, `TopControlsView`, `CaptureBarView`, `ZoomControlView`, `DrawingPaletteView`, `TeleprompterViews`, `PointerMarkerView`, `SettingsSheetView`, `Haptics`.
+- `DualCamera/Assets.xcassets` — иконка приложения (`AppIcon`, 1024×1024).
 - `DualCamera/Support/CameraError.swift` — ошибки с русским описанием.
-- `DualCamera/Models/DrawingEngine.swift` — рисование поверх камеры (штрихи, кисть, палитра).
-- `DualCamera/Views/DrawingCanvas.swift` — холст для рисования.
-- `mockups/` — HTML-макеты экранов (раскладки, запись, результат).
+- `tools/import_app_icon.py` — подготовка иконки из PNG/JFIF: `python tools\import_app_icon.py <исходник> DualCamera\Assets.xcassets\AppIcon.appiconset\AppIcon-1024.png`.
+- `mockups/` — HTML-макеты экранов.
+- `GLOSSARY.md` — термины интерфейса и съёмки; `AI-HANDOFF.md` — исходные данные по устройству и среде; `BUILD-DEPLOY.md` — процесс сборки и выкладки.
 
 ## Требования
 
