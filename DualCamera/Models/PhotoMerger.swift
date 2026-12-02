@@ -44,17 +44,11 @@ enum PhotoMerger {
                       photoOverlayInnerScale: CGFloat = 1,
                       photoOverlayInnerOffsetFraction: CGSize = .zero,
                       photoOverlayOpacity: CGFloat = 1,
-                      frontExposureEV: Float = 0,
                       elements: [DrawingElement] = [],
                       timestamp: Date? = nil) throws -> UIImage {
         // Приводим к вертикальной ориентации, чтобы размеры были честными.
         var back = normalized(back)
         var front = normalized(front)
-
-        // Ночной подъём экспозиции фронтальной камеры — тот же, что в превью.
-        if frontExposureEV > 0 {
-            front = try applyExposure(frontExposureEV, to: front)
-        }
 
         // Если целевой кадр горизонтальный, а основной снимок вертикальный,
         // разворачиваем его: иначе в готовом файле картинка окажется боком.
@@ -111,21 +105,6 @@ enum PhotoMerger {
             result = overlay(DrawingRenderer.renderTimestamp(timestamp, size: result.size), on: result)
         }
         return result
-    }
-
-    private static func applyExposure(_ ev: Float, to image: UIImage) throws -> UIImage {
-        guard let source = CIImage(image: image) else { throw CameraError.captureFailed }
-        let strength = Float(min(max(ev / 2.2, 0), 1))
-        var adjusted = source.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: ev])
-        adjusted = adjusted
-            .applyingFilter("CINoiseReduction", parameters: ["inputNoiseLevel": 0.04 + 0.04 * strength,
-                                                             "inputSharpness": 0.6])
-            .applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: 0.5 - 0.2 * strength])
-        let extent = adjusted.extent.integral
-        guard let cgImage = filterContext.createCGImage(adjusted, from: extent) else {
-            throw CameraError.filterProcessingFailed
-        }
-        return UIImage(cgImage: cgImage, scale: image.scale, orientation: .up)
     }
 
     private static func apply(_ filter: VideoFilter, to image: UIImage) throws -> UIImage {

@@ -44,6 +44,8 @@ struct ContentView: View {
     @State private var photoHoldWorkItem: DispatchWorkItem?
     /// Фактическая доля положения окна PiP в рамке кадра.
     @State private var pipMediaFraction: CGSize = .zero
+    /// Прямоугольник окна PiP в координатах превью (для пересчёта в кадр).
+    @State private var pipSlotFraction: CGRect = .zero
     /// Панель настроек изображения или таймера затвора.
     @State private var activePanel: ActivePanel?
     /// Отсрочка затвора в секундах (0 — выключена).
@@ -753,10 +755,16 @@ struct ContentView: View {
     private func updatePipMediaFraction(frames: (main: CGRect, secondary: CGRect),
                                         field: CGRect) {
         guard field.width > 0, field.height > 0, frames.secondary != .zero else { return }
-        let fraction = CGSize(width: (frames.secondary.minX - field.minX) / field.width,
-                              height: (frames.secondary.minY - field.minY) / field.height)
+        guard camera.layout == .pip else { return }
+        // Храним фактический прямоугольник окна в координатах превью:
+        // для готового файла нужны и положение, и размеры окна.
+        pipSlotFraction = CGRect(x: (frames.secondary.minX - field.minX) / field.width,
+                                 y: (frames.secondary.minY - field.minY) / field.height,
+                                 width: frames.secondary.width / field.width,
+                                 height: frames.secondary.height / field.height)
+        let fraction = CGSize(width: pipSlotFraction.minX, height: pipSlotFraction.minY)
         pipMediaFraction = fraction
-        camera.updatePipOffsetFraction(mediaPipOffsetFraction(for: pipOffset), widthFraction: pipWidthFraction)
+        camera.updatePipOffsetFraction(mediaPipOffsetFraction(for: .zero), widthFraction: pipWidthFraction)
     }
 
     /// Второе превью. В режиме PiP картинка строится в своих пропорциях и
@@ -852,28 +860,26 @@ struct ContentView: View {
     /// поэтому оно совпадает с превью при любом формате кадра.
     /// В ландшафте готовый кадр повёрнут на 90° — координаты пересчитываем.
     private func mediaPipOffsetFraction(for offset: CGSize) -> CGSize {
-        Self.mediaFraction(fromPreview: pipMediaFraction,
-                           pipWidth: pipWidthFraction,
-                           pipHeight: pipWidthFraction * camera.pipShape.aspectRatio,
+        Self.mediaFraction(fromPreview: pipSlotFraction,
                            isLandscape: isDeviceLandscape,
                            deviceOrientation: deviceOrientation)
     }
 
     /// Пересчёт положения окна PiP из координат превью в координаты кадра.
-    static func mediaFraction(fromPreview fraction: CGSize,
-                              pipWidth: CGFloat,
-                              pipHeight: CGFloat,
+    /// В ландшафте кадр повёрнут на 90°: разворачиваем прямоугольник окна целиком,
+    /// поэтому важны и положение, и размеры.
+    static func mediaFraction(fromPreview rect: CGRect,
                               isLandscape: Bool,
                               deviceOrientation: UIDeviceOrientation) -> CGSize {
-        guard isLandscape else { return fraction }
+        guard isLandscape else { return CGSize(width: rect.minX, height: rect.minY) }
         if deviceOrientation == .landscapeRight {
-            // Экран повёрнут против часовой: x кадра = 1 - y превью.
-            return CGSize(width: 1 - fraction.height - pipHeight,
-                          height: fraction.width)
+            // Кадр повёрнут против часовой стрелки.
+            return CGSize(width: rect.minY,
+                          height: 1 - rect.minX - rect.width)
         }
         // landscapeLeft: кадр повёрнут по часовой стрелке.
-        return CGSize(width: fraction.height,
-                      height: 1 - fraction.width - pipWidth)
+        return CGSize(width: 1 - rect.minY - rect.height,
+                      height: rect.minX)
     }
 
     /// Перетаскивание окна PiP (работает только в раскладке «картинка в картинке»).

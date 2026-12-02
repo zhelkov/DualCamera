@@ -21,8 +21,6 @@ final class RealtimeCompositeRecorder {
         var photoInnerScale: CGFloat = 1
         var photoInnerOffsetFraction: CGSize = .zero
         var photoOpacity: CGFloat = 1
-        /// Подъём экспозиции фронтальной камеры в темноте (EV).
-        var frontExposureEV: Float = 0
         let drawing: [DrawingElement]
         let dateTimeEnabled: Bool
         let recordingStartDate: Date?
@@ -233,15 +231,7 @@ final class RealtimeCompositeRecorder {
                          state: FrameState,
                          elapsed: TimeInterval) -> CIImage? {
         let canvas = CGRect(origin: .zero, size: renderSize)
-        var frontImage = front
-        if state.frontExposureEV > 0 {
-            let strength = Float(min(max(state.frontExposureEV / 2.2, 0), 1))
-            frontImage = frontImage
-                .applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: state.frontExposureEV])
-                .applyingFilter("CINoiseReduction", parameters: ["inputNoiseLevel": 0.04 + 0.04 * strength,
-                                                                 "inputSharpness": 0.6])
-                .applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: 0.5 - 0.2 * strength])
-        }
+        let frontImage = front
         let rawMain = state.camerasSwapped ? frontImage : back
         let rawSmall = state.camerasSwapped ? back : frontImage
         let filteredMain: CIImage

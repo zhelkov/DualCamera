@@ -345,7 +345,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     func stopRunning() {
         sessionQueue.async { [weak self] in
             guard let self, self.session.isRunning else { return }
-            self.stopLowLightMonitoring()
             self.session.stopRunning()
             self.deactivateAudioSession()
             self.updateOnMain { self.isRunning = false }
@@ -820,8 +819,13 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         sessionQueue.async { [weak self] in
             guard let self, let device = self.mainDevice else { return }
             guard (try? device.lockForConfiguration()) != nil else { return }
+            var applied = true
             if let temperature = preset.temperature {
-                Self.applyLockedWhiteBalance(to: device, temperature: temperature, tint: 0)
+                applied = Self.applyLockedWhiteBalance(to: device, temperature: temperature, tint: 0)
+                if !applied, device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                    // Значение вне диапазона устройства — оставляем автоматику.
+                    device.whiteBalanceMode = .continuousAutoWhiteBalance
+                }
             } else if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                 device.whiteBalanceMode = .continuousAutoWhiteBalance
             }
@@ -840,7 +844,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         sessionQueue.async { [weak self] in
             guard let self, let device = self.mainDevice else { return }
             guard (try? device.lockForConfiguration()) != nil else { return }
-            Self.applyLockedWhiteBalance(to: device, temperature: kelvin, tint: 0)
+            _ = Self.applyLockedWhiteBalance(to: device, temperature: kelvin, tint: 0)
             device.unlockForConfiguration()
             self.updateOnMain {
                 self.isWhiteBalanceManual = true
@@ -851,16 +855,30 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
 
     private static func applyLockedWhiteBalance(to device: AVCaptureDevice,
                                                 temperature: Float,
-                                                tint: Float) {
-        guard device.isWhiteBalanceModeSupported(.locked) else { return }
+                                                tint: Float) -> Bool {
+        guard device.isWhiteBalanceModeSupported(.locked) else { return false }
         let values = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: temperature,
                                                                          tint: tint)
         var gains = device.deviceWhiteBalanceGains(for: values)
-        let maxGain = device.maxWhiteBalanceGain
-        gains.redGain = min(max(gains.redGain, 1), maxGain)
-        gains.greenGain = min(max(gains.greenGain, 1), maxGain)
-        gains.blueGain = min(max(gains.blueGain, 1), maxGain)
+        // При крайних температурах расчёт может дать NaN или выход за диапазон —
+        // `setWhiteBalanceModeLocked` с такими значениями роняет приложение.
+        guard gains.redGain.isFinite, gains.greenGain.isFinite, gains.blueGain.isFinite else {
+            return false
+        }
+        let maxGain = max(device.maxWhiteBalanceGain, 1)
+        let upper = max(gains.redGain, max(gains.greenGain, gains.blueGain))
+        if upper > maxGain {
+            // Уменьшаем все каналы пропорционально: сохраняется оттенок.
+            let scale = maxGain / upper
+            gains.redGain *= scale
+            gains.greenGain *= scale
+            gains.blueGain *= scale
+        }
+        guard gains.redGain >= 1, gains.greenGain >= 1, gains.blueGain >= 1 else {
+            return false
+        }
         device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+        return true
     }
 
     /// Текущая цветовая температура устройства в кельвинах.
@@ -964,85 +982,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             }
             self.exposureDurationRange = minimum...max(minimum, maximum)
         }
-    }
-
-    // MARK: - Ночной режим фронтальной камеры
-
-    /// Текущий ступенчатый подъём экспозиции фронтальной камеры (EV).
-    private var frontNightEV: Float = 0
-    /// Когда последний раз измеряли яркость кадра.
-    private var lastLumaCheck = Date.distantPast
-    /// Флаг ночного режима для очереди записи.
-    private var frontNightModeActive = false
-    /// Виден ли ночной режим интерфейсу.
-    private(set) var isFrontNightMode = false
-    /// Предел подъёма: выше начинаются сильные шумы.
-    static let frontNightMaxEV: Float = 2.2
-    private let lumaContext = CIContext(options: [.cacheIntermediates: false])
-
-    private func stopLowLightMonitoring() {
-        frontNightEV = 0
-        frontNightModeActive = false
-        lastLumaCheck = .distantPast
-        updateOnMain {
-            self.isFrontNightMode = false
-            self.frontFilteredPreviewImage = nil
-        }
-    }
-
-    /// Ступенчатый ночной подъём экспозиции по средней яркости кадра.
-    /// Устройство не настраиваем: в MultiCam изменение экспозиции на одном
-    /// устройстве роняло приложение, поэтому яркость поднимаем в обработке.
-    /// Яркость меряем у самого кадра, поэтому в светлой сцене подъём нулевой
-    /// и пересветов нет.
-    private func updateFrontNightMode(from buffer: CVPixelBuffer) {
-        let now = Date()
-        guard now.timeIntervalSince(lastLumaCheck) > 0.4 else { return }
-        lastLumaCheck = now
-        guard let luma = averageLuma(of: buffer) else { return }
-        let target: Float
-        switch luma {
-        case ..<0.06: target = Self.frontNightMaxEV
-        case ..<0.11: target = 2.5
-        case ..<0.18: target = 2
-        case ..<0.27: target = 1.5
-        case ..<0.38: target = 0.8
-        default: target = 0
-        }
-        // Переключаем ступень только при заметной разнице: без мигания.
-        guard abs(target - frontNightEV) >= 0.7 else { return }
-        frontNightEV = target
-        let active = target > 0
-        guard active != frontNightModeActive else { return }
-        frontNightModeActive = active
-        updateOnMain { self.isFrontNightMode = active }
-        if !active {
-            updateOnMain { self.frontFilteredPreviewImage = nil }
-        }
-    }
-
-    /// Средняя яркость кадра (0…1) по уменьшенной копии.
-    private func averageLuma(of buffer: CVPixelBuffer) -> Float? {
-        let image = CIImage(cvPixelBuffer: buffer)
-        guard image.extent.width > 0, image.extent.height > 0 else { return nil }
-        let scale = min(1, 64 / max(image.extent.width, image.extent.height))
-        let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let filter = CIFilter(name: "CIAreaAverage", parameters: [
-            kCIInputImageKey: small,
-            kCIInputExtentKey: CIVector(cgRect: small.extent)
-        ])
-        guard let output = filter?.outputImage else { return nil }
-        var pixel = [UInt8](repeating: 0, count: 4)
-        lumaContext.render(output,
-                           toBitmap: &pixel,
-                           rowBytes: 4,
-                           bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
-                           format: .RGBA8,
-                           colorSpace: CGColorSpaceCreateDeviceRGB())
-        let r = Float(pixel[0]) / 255
-        let g = Float(pixel[1]) / 255
-        let b = Float(pixel[2]) / 255
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
     /// Включает/выключает фонарик основной камеры.
@@ -2190,7 +2129,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                                            photoOverlayInnerScale: photoOverlayInnerScale,
                                            photoOverlayInnerOffsetFraction: photoOverlayInnerOffsetFraction,
                                            photoOverlayOpacity: photoOverlayOpacity,
-                                           frontExposureEV: frontNightEV,
                                            elements: elements,
                                            timestamp: timestamp)
         return (merged, captureMetadata(primaryExif: back.metadata, isFrontPrimary: isCamerasSwapped))
@@ -2639,7 +2577,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
            let buffer = CMSampleBufferGetImageBuffer(frontData.sampleBuffer) {
             latestRealtimeFrontBuffer = buffer
             currentFrontBuffer = buffer
-            updateFrontNightMode(from: buffer)
         }
 
         // Заглушка переключения объектива держится, пока новый объектив
@@ -2657,19 +2594,14 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             }
         }
 
-        let nightBoost = frontNightEV > 0
-        // Превью: выбранный фильтр и/или ночной подъём экспозиции фронтальной камеры.
+        // Превью: показываем обработанный кадр только при выбранном фильтре.
         let backNeedsImage = filter != .original && previewCamera == .back
-        let frontNeedsImage = nightBoost || (filter != .original && previewCamera == .front)
+        let frontNeedsImage = filter != .original && previewCamera == .front
         if backNeedsImage, let buffer = currentBackBuffer {
-            schedulePreviewImage(buffer, filter: filter, camera: .back, exposureEV: 0)
+            schedulePreviewImage(buffer, filter: filter, camera: .back)
         }
         if frontNeedsImage, let buffer = currentFrontBuffer {
-            let frontFilter: VideoFilter = previewCamera == .front ? filter : .original
-            schedulePreviewImage(buffer,
-                                 filter: frontFilter,
-                                 camera: .front,
-                                 exposureEV: frontNightEV)
+            schedulePreviewImage(buffer, filter: filter, camera: .front)
         }
 
         guard let activeRecorder else { return }
@@ -2694,25 +2626,22 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         }
     }
 
-    /// Готовит кадр превью в фоне: фильтр и/или подъём экспозиции.
+    /// Готовит кадр превью в фоне с выбранным фильтром.
     private func schedulePreviewImage(_ buffer: CVPixelBuffer,
                                       filter: VideoFilter,
-                                      camera: MovieCaptureDelegate.Camera,
-                                      exposureEV: Float) {
+                                      camera: MovieCaptureDelegate.Camera) {
         guard filterPreviewSlot.wait(timeout: .now()) == .success else { return }
         let previewSlot = filterPreviewSlot
         filterPreviewQueue.async { [weak self, previewSlot] in
             defer { previewSlot.signal() }
             guard let self else { return }
             do {
-                let image = try self.makeFilteredPreviewImage(buffer,
-                                                              filter: filter,
-                                                              exposureEV: exposureEV)
+                let image = try self.makeFilteredPreviewImage(buffer, filter: filter)
                 self.updateOnMain {
                     // Кадр мог устареть, пока он готовился.
                     self.filterStateLock.lock()
-                    let isCurrent = exposureEV > 0 || (self.captureVideoFilter == filter
-                        && self.filterPreviewCamera == camera)
+                    let isCurrent = self.captureVideoFilter == filter
+                        && self.filterPreviewCamera == camera
                     self.filterStateLock.unlock()
                     guard isCurrent else { return }
                     if camera == .back {
@@ -2728,24 +2657,8 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     }
 
     private func makeFilteredPreviewImage(_ buffer: CVPixelBuffer,
-                                          filter: VideoFilter,
-                                          exposureEV: Float) throws -> UIImage {
-        var source = CIImage(cvPixelBuffer: buffer)
-        if exposureEV > 0 {
-            source = source.applyingFilter("CIExposureAdjust", parameters: [
-                kCIInputEVKey: exposureEV
-            ])
-            // Чем сильнее поднята экспозиция, тем больше зерна: давим шум ступенчато,
-            // но без размытия — резкость важнее, детали восстанавливаем шарпеном.
-            let strength = Float(min(max(exposureEV / Self.frontNightMaxEV, 0), 1))
-            source = source.applyingFilter("CINoiseReduction", parameters: [
-                "inputNoiseLevel": 0.04 + 0.04 * strength,
-                "inputSharpness": 0.6
-            ])
-            source = source.applyingFilter("CISharpenLuminance", parameters: [
-                kCIInputSharpnessKey: 0.5 - 0.2 * strength
-            ])
-        }
+                                          filter: VideoFilter) throws -> UIImage {
+        let source = CIImage(cvPixelBuffer: buffer)
         let filtered = try filter.applying(to: source)
         let maxDimension = max(filtered.extent.width, filtered.extent.height)
         let scale = min(1, VideoFilter.previewMaxDimension / max(maxDimension, 1))
@@ -2791,7 +2704,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             photoInnerScale: photo?.innerScale ?? recordingPhotoOverlayInnerScale,
             photoInnerOffsetFraction: photo?.innerOffsetFraction ?? recordingPhotoOverlayInnerOffsetFraction,
             photoOpacity: photo?.opacity ?? recordingPhotoOverlayOpacity,
-            frontExposureEV: frontNightEV,
             drawing: drawing,
             dateTimeEnabled: recordingCaptureSettings.dateTimeEnabled,
             recordingStartDate: recordingStartDate
