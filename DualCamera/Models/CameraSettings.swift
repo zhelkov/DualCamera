@@ -67,11 +67,50 @@ enum AudioRecordingQuality: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+/// Подавление шума в записываемом звуке.
+enum AudioNoiseSuppression: String, CaseIterable, Identifiable, Hashable {
+    /// Без обработки.
+    case off
+    /// Встроенная обработка Apple (voice processing).
+    case system
+    /// Лёгкая DSP-обработка: гул, ветер, тихий фон.
+    case soft
+    /// Сильная DSP-обработка: шум улицы, шипение.
+    case strong
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "Выкл."
+        case .system: return "Системное"
+        case .soft: return "Мягкое"
+        case .strong: return "Сильное"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .off: return "Звук записывается без обработки."
+        case .system: return "Встроенная обработка Apple: убирает фоновый шум и эхо."
+        case .soft: return "Срезает гул и ветер, мягко приглушает тихий фон."
+        case .strong: return "Сильнее убирает шум улицы и шипение, голос остаётся."
+        }
+    }
+
+    /// Использовать системный voice processing Apple.
+    var usesSystemVoiceProcessing: Bool { self == .system }
+
+    /// Есть ли собственная обработка буферов.
+    var usesProcessing: Bool { self != .off }
+}
+
 struct CameraSettingsSnapshot: Equatable {
     var aspectRatio: CaptureAspectRatio = .portrait916
     var resolution: VideoResolution = .p1080
     var frameRate: VideoFrameRate = .fps30
     var audioQuality: AudioRecordingQuality = .aac
+    var noiseSuppression: AudioNoiseSuppression = .off
     var stabilizationEnabled = true
     var teleprompterEnabled = false
     var teleprompterText = ""
@@ -106,6 +145,7 @@ final class CameraSettings {
         static let resolution = "cameraSettings.resolution"
         static let frameRate = "cameraSettings.frameRate"
         static let audioQuality = "cameraSettings.audioQuality"
+        static let noiseSuppression = "cameraSettings.noiseSuppression"
         static let stabilization = "cameraSettings.stabilization"
         static let teleprompter = "cameraSettings.teleprompter"
         static let teleprompterText = "cameraSettings.teleprompterText"
@@ -125,6 +165,7 @@ final class CameraSettings {
     var resolution: VideoResolution { didSet { defaults.set(resolution.rawValue, forKey: Key.resolution) } }
     var frameRate: VideoFrameRate { didSet { defaults.set(frameRate.rawValue, forKey: Key.frameRate) } }
     var audioQuality: AudioRecordingQuality { didSet { defaults.set(audioQuality.rawValue, forKey: Key.audioQuality) } }
+    var noiseSuppression: AudioNoiseSuppression { didSet { defaults.set(noiseSuppression.rawValue, forKey: Key.noiseSuppression) } }
     var stabilizationEnabled: Bool { didSet { defaults.set(stabilizationEnabled, forKey: Key.stabilization) } }
     var teleprompterEnabled: Bool { didSet { defaults.set(teleprompterEnabled, forKey: Key.teleprompter) } }
     var teleprompterText: String { didSet { defaults.set(teleprompterText, forKey: Key.teleprompterText) } }
@@ -143,6 +184,7 @@ final class CameraSettings {
         resolution = VideoResolution(rawValue: defaults.string(forKey: Key.resolution) ?? "") ?? .p1080
         frameRate = VideoFrameRate(rawValue: defaults.integer(forKey: Key.frameRate)) ?? .fps30
         audioQuality = AudioRecordingQuality(rawValue: defaults.string(forKey: Key.audioQuality) ?? "") ?? .aac
+        noiseSuppression = AudioNoiseSuppression(rawValue: defaults.string(forKey: Key.noiseSuppression) ?? "") ?? .off
         stabilizationEnabled = defaults.object(forKey: Key.stabilization) as? Bool ?? true
         teleprompterEnabled = defaults.bool(forKey: Key.teleprompter)
         teleprompterText = defaults.string(forKey: Key.teleprompterText) ?? ""
@@ -164,6 +206,7 @@ final class CameraSettings {
                                resolution: resolution,
                                frameRate: frameRate,
                                audioQuality: audioQuality,
+                               noiseSuppression: noiseSuppression,
                                stabilizationEnabled: stabilizationEnabled,
                                teleprompterEnabled: teleprompterEnabled,
                                teleprompterText: teleprompterText,

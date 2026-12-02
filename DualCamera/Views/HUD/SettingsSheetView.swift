@@ -77,6 +77,7 @@ struct SettingsSheetView: View {
             resolutionGroup
             frameRateGroup
             audioQualityGroup
+            noiseSuppressionGroup
             Toggle("Стабилизация", isOn: $settings.stabilizationEnabled)
             teleprompterControls
             Toggle("Дата и время на экране", isOn: $settings.dateTimeEnabled)
@@ -111,6 +112,7 @@ struct SettingsSheetView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: settings.resolution) { _, _ in settings.hapticsEnabled }
         .sensoryFeedback(.impact(weight: .light), trigger: settings.frameRate) { _, _ in settings.hapticsEnabled }
         .sensoryFeedback(.impact(weight: .light), trigger: settings.audioQuality) { _, _ in settings.hapticsEnabled }
+        .sensoryFeedback(.impact(weight: .light), trigger: settings.noiseSuppression) { _, _ in settings.hapticsEnabled }
         .sensoryFeedback(.impact(weight: .light), trigger: settings.stabilizationEnabled) { _, _ in settings.hapticsEnabled }
         .sensoryFeedback(.impact(weight: .light), trigger: settings.teleprompterEnabled) { _, _ in settings.hapticsEnabled }
         .sensoryFeedback(.impact(weight: .light), trigger: settings.dateTimeEnabled) { _, _ in settings.hapticsEnabled }
@@ -171,6 +173,26 @@ struct SettingsSheetView: View {
                         .font(.system(size: HUDTheme.settingsHintFontSize))
                         .foregroundStyle(HUDTheme.settingsSecondaryText)
                 }
+            }
+        }
+    }
+
+    private var noiseSuppressionGroup: some View {
+        optionGroup("Шумоподавление") {
+            VStack(alignment: .leading, spacing: HUDTheme.settingsHintSpacing) {
+                LazyVGrid(columns: [
+                    GridItem(.flexible(), spacing: HUDTheme.settingsOptionSpacing),
+                    GridItem(.flexible(), spacing: HUDTheme.settingsOptionSpacing)
+                ], spacing: HUDTheme.settingsOptionSpacing) {
+                    ForEach(AudioNoiseSuppression.allCases) { value in
+                        optionButton(value.title, isSelected: settings.noiseSuppression == value) {
+                            settings.noiseSuppression = value
+                        }
+                    }
+                }
+                Text(settings.noiseSuppression.detail)
+                    .font(.system(size: HUDTheme.settingsHintFontSize))
+                    .foregroundStyle(HUDTheme.settingsSecondaryText)
             }
         }
     }

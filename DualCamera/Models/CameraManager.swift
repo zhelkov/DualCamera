@@ -135,6 +135,8 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     private var realtimeVideoOutputsReady = false
     private var realtimeRecorder: RealtimeCompositeRecorder?
     private var isUsingRealtimeRecorder = false
+    /// Подавление шума для аудиобуферов синхронной записи.
+    private var audioNoiseProcessor: AudioNoiseProcessor?
     // AVCaptureDataOutputSynchronizer can report a dropped or absent sample for
     // one camera at a timestamp. Keep the most recent usable image from each
     // camera so one missed sample doesn't discard the entire composite frame.
@@ -354,12 +356,26 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     // MARK: - Аудио-сессия
 
     /// Настраивает аудио-сессию для одновременной записи звука и превью.
-    private func configureAudioSession() throws {
+    /// `systemVoiceProcessing` включает встроенное подавление шума Apple.
+    private func configureAudioSession(systemVoiceProcessing: Bool) throws {
         let audioSession = AVAudioSession.sharedInstance()
         // Режим .default, а не .videoRecording: режим видеозаписи глушит
-        // тактильную отдачу и системные отклики.
-        try audioSession.setCategory(.playAndRecord, mode: .default,
-                                     options: [.defaultToSpeaker, .mixWithOthers])
+        // тактильную отдачу и системные отклики. Для подавления шума
+        // используем voice processing (.voiceChat).
+        if systemVoiceProcessing {
+            do {
+                try audioSession.setCategory(.playAndRecord, mode: .voiceChat,
+                                             options: [.defaultToSpeaker])
+            } catch {
+                // Не на всех устройствах voice processing совместим с записью —
+                // откатываемся к обычному режиму.
+                try audioSession.setCategory(.playAndRecord, mode: .default,
+                                             options: [.defaultToSpeaker, .mixWithOthers])
+            }
+        } else {
+            try audioSession.setCategory(.playAndRecord, mode: .default,
+                                         options: [.defaultToSpeaker, .mixWithOthers])
+        }
         try audioSession.setActive(true)
     }
 
@@ -1131,6 +1147,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         let videoFilterAtStart = videoFilter
         let filterTargetAtStart = activeFilterTarget
         let settingsAtStart = captureSettings
+        let noiseSuppressionAtStart = settingsAtStart.noiseSuppression
         let portraitAtStart = orientationAtStart == .portrait || orientationAtStart == .portraitUpsideDown
         updateOnMain {
             self.isRecording = true
@@ -1160,7 +1177,16 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             guard let self else { return }
 
             // Микрофон и аудиосессия нужны только на время записи.
-            try? self.attachAudioInput()
+            self.recordingLock.lock()
+            self.audioNoiseProcessor = AudioNoiseProcessor.make(mode: noiseSuppressionAtStart)
+            self.recordingLock.unlock()
+            // Системная обработка Apple включается режимом аудиосессии.
+            // Для импортированного видео звук пишется напрямую через
+            // AVCaptureMovieFileOutput, поэтому там используем её же,
+            // когда выбрано любое подавление шума.
+            let systemVoiceProcessing = noiseSuppressionAtStart.usesSystemVoiceProcessing ||
+                (!useRealtimeComposite && noiseSuppressionAtStart.usesProcessing)
+            try? self.attachAudioInput(systemVoiceProcessing: systemVoiceProcessing)
 
             if !useRealtimeComposite && videoFilterAtStart == .original && self.realtimeVideoOutputsReady {
                 self.removeRealtimeOutputs()
@@ -1676,7 +1702,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     /// Если доступа к микрофону нет — записываем видео без звука.
     /// Подключает микрофон на время записи. Соединения создаём вручную,
     /// как и для камер.
-    private func attachAudioInput() throws {
+    private func attachAudioInput(systemVoiceProcessing: Bool) throws {
         guard audioInput == nil else { return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
               let audioDevice = AVCaptureDevice.default(for: .audio),
@@ -1707,7 +1733,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                 }
             }
         }
-        try? configureAudioSession()
+        try? configureAudioSession(systemVoiceProcessing: systemVoiceProcessing)
         // Аудиосессия записи глушит мотор тактильной отдачи: пересоздаём
         // движок уже после её активации, иначе тики во время записи молчат.
         updateOnMain { Haptics.audioSessionDidChange() }
@@ -2391,6 +2417,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         receivedRecordingCallbacks = 0
         isUsingRealtimeRecorder = false
         realtimeRecorder = nil
+        audioNoiseProcessor = nil
         recordingLock.unlock()
         recordingDelegates.removeAll()
         recordingBackURL = nil
@@ -2533,7 +2560,9 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         guard output === audioDataOutput else { return }
         recordingLock.lock()
         let recorder = isUsingRealtimeRecorder ? realtimeRecorder : nil
+        let processor = audioNoiseProcessor
         recordingLock.unlock()
+        processor?.process(sampleBuffer)
         recorder?.appendAudio(sampleBuffer)
     }
 
