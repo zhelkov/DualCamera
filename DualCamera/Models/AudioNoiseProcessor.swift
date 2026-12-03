@@ -315,10 +315,13 @@ final class AudioNoiseProcessor {
         currentGain[index] += (target - currentGain[index]) * gainCoefficient
 
         let output = filtered * currentGain[index] * profile.outputGain
-        let magnitude = abs(output)
-        guard profile.outputGain > 1, magnitude > 0.85 else { return output }
-        let limiterCurve = Float(exp(-Double(magnitude - 0.85) / 0.14))
-        let limitedMagnitude = 0.85 + 0.14 * (1 - limiterCurve)
+        let outputMagnitude = abs(output)
+        let limiterThreshold: Float = 0.85
+        let limiterRange: Float = 0.14
+        guard profile.outputGain > 1, outputMagnitude > limiterThreshold else { return output }
+        let limiterCurve = Float(exp(-Double(outputMagnitude - limiterThreshold)
+                                      / Double(limiterRange)))
+        let limitedMagnitude: Float = limiterThreshold + limiterRange * (1.0 - limiterCurve)
         return output < 0 ? -limitedMagnitude : limitedMagnitude
     }
 }
