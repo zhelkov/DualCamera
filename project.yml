@@ -16,11 +16,12 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.DualCamera
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: '5.0'
+        SWIFT_OBJC_BRIDGING_HEADER: DualCamera/Support/DualCamera-Bridging-Header.h
         TARGETED_DEVICE_FAMILY: '1'
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        CURRENT_PROJECT_VERSION: '130'
-        MARKETING_VERSION: '1.8.81'
+        CURRENT_PROJECT_VERSION: '131'
+        MARKETING_VERSION: '1.8.82'
         INFOPLIST_KEY_NSCameraUsageDescription: 'Для одновременной съёмки с передней и задней камер.'
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 'Для записи звука вместе с видео.'
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 'Для автоматического сохранения готовых фото и видео в медиатеку.'

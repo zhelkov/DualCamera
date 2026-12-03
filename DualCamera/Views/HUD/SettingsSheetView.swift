@@ -5,6 +5,7 @@ struct SettingsSheetView: View {
     let isRecording: Bool
     let hasImportedMedia: Bool
     let geometryDiagnostics: String
+    let imageAdjustmentError: String?
 
     @Environment(\.dismiss) private var dismiss
 
@@ -106,6 +107,11 @@ struct SettingsSheetView: View {
             Text(geometryDiagnostics)
                 .font(.system(size: HUDTheme.settingsHintFontSize))
                 .foregroundStyle(HUDTheme.settingsSecondaryText)
+            if let imageAdjustmentError {
+                Text(imageAdjustmentError)
+                    .font(.system(size: HUDTheme.settingsHintFontSize))
+                    .foregroundStyle(HUDTheme.yellow)
+            }
         }
         .padding(.bottom, HUDTheme.settingsBottomPadding)
         .sensoryFeedback(.impact(weight: .light), trigger: settings.aspectRatio) { _, _ in settings.hapticsEnabled }

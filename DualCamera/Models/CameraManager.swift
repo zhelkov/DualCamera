@@ -71,6 +71,8 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     private(set) var isWhiteBalanceManual = false
     private(set) var whiteBalanceTemperature: Float = 5500
     private(set) var whiteBalanceRange: ClosedRange<Float> = 2500...8500
+    /// Текст последней ошибки настройки изображения (для диагностики на устройстве).
+    private(set) var imageAdjustmentError: String?
     /// Ручная экспозиция: ISO и выдержка.
     private(set) var isoValue: Float = 100
     private(set) var isoRange: ClosedRange<Float> = 34...1600
@@ -838,12 +840,20 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             var applied = true
             if let temperature = preset.temperature {
                 applied = Self.applyLockedWhiteBalance(to: device, temperature: temperature, tint: 0)
-                if !applied, device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                if !applied {
                     // Значение вне диапазона устройства — оставляем автоматику.
-                    device.whiteBalanceMode = .continuousAutoWhiteBalance
+                    DCPerformCatchingException {
+                        if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                            device.whiteBalanceMode = .continuousAutoWhiteBalance
+                        }
+                    }
                 }
-            } else if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
-                device.whiteBalanceMode = .continuousAutoWhiteBalance
+            } else {
+                DCPerformCatchingException {
+                    if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                        device.whiteBalanceMode = .continuousAutoWhiteBalance
+                    }
+                }
             }
             device.unlockForConfiguration()
             let current = preset.temperature ?? Self.whiteBalanceTemperature(of: device)
@@ -851,10 +861,12 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                 self.whiteBalancePreset = preset
                 self.whiteBalanceTemperature = current
                 self.isWhiteBalanceManual = false
+                self.imageAdjustmentError = applied
+                    ? nil
+                    : "Баланс белого: «\(preset.title)» недоступен на этой камере"
             }
         }
     }
-
     /// Ручная цветовая температура.
     func setWhiteBalanceTemperature(_ kelvin: Float) {
         sessionQueue.async { [weak self] in
@@ -877,11 +889,11 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                                                                          tint: tint)
         var gains = device.deviceWhiteBalanceGains(for: values)
         // При крайних температурах расчёт может дать NaN или выход за диапазон —
-        // `setWhiteBalanceModeLocked` с такими значениями роняет приложение.
+        // `setWhiteBalanceModeLocked` с такими значениями генерирует исключение.
         guard gains.redGain.isFinite, gains.greenGain.isFinite, gains.blueGain.isFinite else {
             return false
         }
-        let maxGain = max(device.maxWhiteBalanceGain, 1)
+        let maxGain = device.maxWhiteBalanceGain.isFinite ? device.maxWhiteBalanceGain : 1
         let upper = max(gains.redGain, max(gains.greenGain, gains.blueGain))
         if upper > maxGain {
             // Уменьшаем все каналы пропорционально: сохраняется оттенок.
@@ -890,10 +902,18 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             gains.greenGain *= scale
             gains.blueGain *= scale
         }
-        guard gains.redGain >= 1, gains.greenGain >= 1, gains.blueGain >= 1 else {
+        guard gains.redGain >= 1, gains.greenGain >= 1, gains.blueGain >= 1,
+              gains.redGain <= maxGain, gains.greenGain <= maxGain, gains.blueGain <= maxGain else {
             return false
         }
-        device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+        let failure = DCPerformCatchingException {
+            device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+        }
+        if let failure {
+            NSLog("[DualCamera] setWhiteBalanceModeLocked failed: %@ (gains %f %f %f, max %f)",
+                  failure, gains.redGain, gains.greenGain, gains.blueGain, maxGain)
+            return false
+        }
         return true
     }
 
@@ -918,11 +938,20 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                               self.exposureDurationRange.upperBound)
             let clamped = min(max(seconds, minimum), max(minimum, maximum))
             let iso = min(max(self.isoValue, format.minISO), format.maxISO)
-            device.setExposureModeCustom(duration: CMTime(seconds: clamped,
-                                                          preferredTimescale: 1_000_000_000),
-                                         iso: iso,
-                                         completionHandler: nil)
+            let failure = DCPerformCatchingException {
+                device.setExposureModeCustom(duration: CMTime(seconds: clamped,
+                                                              preferredTimescale: 1_000_000_000),
+                                             iso: iso,
+                                             completionHandler: nil)
+            }
             device.unlockForConfiguration()
+            guard failure == nil else {
+                NSLog("[DualCamera] setExposureModeCustom failed: %@", failure ?? "")
+                self.updateOnMain {
+                    self.imageAdjustmentError = "Выдержка: \(failure ?? "")"
+                }
+                return
+            }
             self.updateOnMain {
                 self.exposureDuration = clamped
                 self.isExposureCustom = true
@@ -941,11 +970,18 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             let clamped = min(max(iso, format.minISO), format.maxISO)
             let duration = min(max(self.exposureDuration, format.minExposureDuration.seconds),
                                self.exposureDurationRange.upperBound)
-            device.setExposureModeCustom(duration: CMTime(seconds: duration,
-                                                          preferredTimescale: 1_000_000_000),
-                                         iso: clamped,
-                                         completionHandler: nil)
+            let failure = DCPerformCatchingException {
+                device.setExposureModeCustom(duration: CMTime(seconds: duration,
+                                                              preferredTimescale: 1_000_000_000),
+                                             iso: clamped,
+                                             completionHandler: nil)
+            }
             device.unlockForConfiguration()
+            guard failure == nil else {
+                NSLog("[DualCamera] setExposureModeCustom(ISO) failed: %@", failure ?? "")
+                self.updateOnMain { self.imageAdjustmentError = "ISO: \(failure ?? "")" }
+                return
+            }
             self.updateOnMain {
                 self.isoValue = clamped
                 self.isExposureCustom = true
@@ -1032,16 +1068,24 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             }
             do {
                 try device.lockForConfiguration()
+            } catch {
+                self.updateOnMain {
+                    self.errorMessage = error.localizedDescription
+                    completion(false)
+                }
+                return
+            }
+
+            // Сверхширокоугольная камера имеет фиксированный фокус:
+            // фиксируем то, что поддерживается, и не показываем ошибку.
+            let focusCanLock = device.isFocusModeSupported(.locked)
+                && device.isFocusPointOfInterestSupported
+            let exposureCanLock = device.isExposureModeSupported(.locked)
+            let didLock = lock && exposureCanLock
+            let failure = DCPerformCatchingException {
                 if device.isFocusPointOfInterestSupported {
                     device.focusPointOfInterest = point
                 }
-
-                // Сверхширокоугольная камера имеет фиксированный фокус:
-                // фиксируем то, что поддерживается, и не показываем ошибку.
-                let focusCanLock = device.isFocusModeSupported(.locked)
-                    && device.isFocusPointOfInterestSupported
-                let exposureCanLock = device.isExposureModeSupported(.locked)
-                let didLock = lock && exposureCanLock
                 if lock, focusCanLock, device.isFocusPointOfInterestSupported {
                     device.focusPointOfInterest = point
                     device.focusMode = .locked
@@ -1068,24 +1112,22 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                     }
                     device.setExposureTargetBias(0, completionHandler: nil)
                 }
+            }
+            if let failure {
+                NSLog("[DualCamera] focus/expose failed: %@", failure)
+            }
 
-                let minimumBias = device.minExposureTargetBias
-                let maximumBias = device.maxExposureTargetBias
-                let currentBias = didLock ? device.exposureTargetBias : 0
-                device.unlockForConfiguration()
-                self.updateOnMain {
-                    self.minExposureTargetBias = minimumBias
-                    self.maxExposureTargetBias = maximumBias
-                    self.exposureTargetBias = currentBias
-                    self.isFocusExposureLocked = didLock
+            let minimumBias = device.minExposureTargetBias
+            let maximumBias = device.maxExposureTargetBias
+            let currentBias = didLock ? device.exposureTargetBias : 0
+            device.unlockForConfiguration()
+            self.updateOnMain {
+                self.minExposureTargetBias = minimumBias
+                self.maxExposureTargetBias = maximumBias
+                self.exposureTargetBias = currentBias
+                self.isFocusExposureLocked = didLock
 
-                    completion(didLock)
-                }
-            } catch {
-                self.updateOnMain {
-                    self.errorMessage = error.localizedDescription
-                    completion(false)
-                }
+                completion(didLock)
             }
         }
     }
@@ -1099,10 +1141,15 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             do {
                 try device.lockForConfiguration()
                 let clamped = min(max(bias, device.minExposureTargetBias), device.maxExposureTargetBias)
-                device.setExposureTargetBias(clamped, completionHandler: nil)
+                let failure = DCPerformCatchingException {
+                    device.setExposureTargetBias(clamped, completionHandler: nil)
+                }
                 let minimumBias = device.minExposureTargetBias
                 let maximumBias = device.maxExposureTargetBias
                 device.unlockForConfiguration()
+                if let failure {
+                    NSLog("[DualCamera] setExposureTargetBias failed: %@", failure)
+                }
                 self.updateOnMain {
                     self.exposureTargetBias = clamped
                     self.minExposureTargetBias = minimumBias

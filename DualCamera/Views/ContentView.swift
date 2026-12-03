@@ -103,7 +103,8 @@ struct ContentView: View {
                 SettingsSheetView(settings: settings,
                                   isRecording: camera.isRecording || camera.isApplyingSettings,
                                   hasImportedMedia: camera.importedVideoURL != nil,
-                                  geometryDiagnostics: camera.geometryDiagnostics)
+                                  geometryDiagnostics: camera.geometryDiagnostics,
+                                  imageAdjustmentError: camera.imageAdjustmentError)
                     .presentationDetents([.fraction(HUDTheme.settingsSheetHeight), .large])
                     .presentationDragIndicator(.hidden)
                     .presentationCornerRadius(HUDTheme.settingsSheetCornerRadius)
@@ -1259,11 +1260,19 @@ struct ContentView: View {
     private var whiteBalanceLabel: String {
         !camera.isWhiteBalanceManual && camera.whiteBalancePreset == .auto
             ? "AWB"
-            : "\(Int(camera.whiteBalanceTemperature))K"
+            : "\(Self.safeKelvin(camera.whiteBalanceTemperature))K"
+    }
+
+    /// `Int(NaN)` в Swift — фатальная ошибка, поэтому значения санируем.
+    private static func safeKelvin(_ value: Float) -> Int {
+        guard value.isFinite else { return 5500 }
+        return Int(min(max(value, 1500), 12000).rounded())
     }
 
     private var isoLabel: String {
-        camera.isExposureCustom ? "ISO \(Int(camera.isoValue.rounded()))" : "ISO A"
+        camera.isExposureCustom
+            ? "ISO \(camera.isoValue.isFinite ? Int(camera.isoValue.rounded()) : 100)"
+            : "ISO A"
     }
 
     private var shutterRowLabel: String {
@@ -1460,7 +1469,11 @@ struct ContentView: View {
     }
 
     private var whiteBalanceSliderValue: Binding<Double> {
-        Binding(get: { Double(camera.whiteBalanceTemperature) },
+        Binding(get: {
+            let value = Double(camera.whiteBalanceTemperature)
+            guard value.isFinite else { return 5500 }
+            return min(max(value, 2500), 8500)
+        },
                 set: { camera.setWhiteBalanceTemperature(Float($0)) })
     }
 
@@ -1478,7 +1491,12 @@ struct ContentView: View {
     }
 
     private var isoSliderValue: Binding<Double> {
-        Binding(get: { Double(camera.isoValue) },
+        Binding(get: {
+            let value = Double(camera.isoValue)
+            guard value.isFinite else { return Double(camera.isoRange.lowerBound) }
+            return min(max(value, Double(camera.isoRange.lowerBound)),
+                       Double(camera.isoRange.upperBound))
+        },
                 set: { camera.setISO(Float($0)) })
     }
 
