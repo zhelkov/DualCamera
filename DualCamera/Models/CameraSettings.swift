@@ -92,9 +92,9 @@ enum AudioNoiseSuppression: String, CaseIterable, Identifiable, Hashable {
     var detail: String {
         switch self {
         case .off: return "Звук записывается без обработки."
-        case .system: return "Встроенная обработка Apple: убирает фоновый шум и эхо."
-        case .soft: return "Срезает гул и ветер, мягко приглушает тихий фон."
-        case .strong: return "Сильнее убирает шум улицы и шипение, голос остаётся."
+        case .system: return "Обработка Apple и усиление уровня примерно на 3 дБ; пики ограничиваются."
+        case .soft: return "Срезает низкий гул транспорта и приглушает фон в паузах."
+        case .strong: return "Больше срезает низкий шум транспорта; голос может стать тоньше."
         }
     }
 

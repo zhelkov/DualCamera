@@ -17,6 +17,8 @@ final class AudioNoiseProcessor {
         let thresholdDB: Float
         /// Максимальное ослабление тихого сигнала, дБ.
         let floorDB: Float
+        /// Линейное усиление после шумоподавления.
+        let outputGain: Float
         /// Насколько резко сигнал ниже порога уходит вниз.
         let expansion: Float
         /// Скорость реакции конверта на рост и спад уровня.
@@ -28,27 +30,43 @@ final class AudioNoiseProcessor {
 
         init?(mode: AudioNoiseSuppression) {
             switch mode {
-            case .off, .system:
+            case .off:
                 return nil
-            case .soft:
-                // Лёгкая обработка: ветер и гул, тихий ровный фон.
-                self.init(highPassHz: 90,
-                          thresholdDB: -42,
-                          floorDB: -10,
-                          expansion: 2,
+            case .system:
+                // Apple убирает фон на уровне аудиосессии; здесь компенсируем
+                // возможное снижение уровня и ограничиваем пики.
+                self.init(highPassHz: 1,
+                          thresholdDB: -120,
+                          floorDB: 0,
+                          outputGain: 1.4,
+                          expansion: 1,
                           envelopeAttackSeconds: 0.012,
-                          envelopeReleaseSeconds: 0.18,
-                          closeSeconds: 0.02,
+                          envelopeReleaseSeconds: 0.16,
+                          closeSeconds: 0.025,
+                          openSeconds: 0.008)
+            case .soft:
+                // Сбалансированный профиль: срезает низкий гул транспорта
+                // и заметнее приглушает фон в паузах, не закрывая речь.
+                self.init(highPassHz: 130,
+                          thresholdDB: -40,
+                          floorDB: -14,
+                          outputGain: 1,
+                          expansion: 2.4,
+                          envelopeAttackSeconds: 0.012,
+                          envelopeReleaseSeconds: 0.16,
+                          closeSeconds: 0.025,
                           openSeconds: 0.008)
             case .strong:
-                // Сильная обработка: шумная улица, шипение.
-                self.init(highPassHz: 110,
-                          thresholdDB: -32,
-                          floorDB: -20,
+                // Более заметно убирает низкочастотный транспортный шум
+                // и фон между фразами; часть низкого тембра голоса теряется.
+                self.init(highPassHz: 170,
+                          thresholdDB: -34,
+                          floorDB: -22,
+                          outputGain: 1,
                           expansion: 3,
                           envelopeAttackSeconds: 0.008,
-                          envelopeReleaseSeconds: 0.12,
-                          closeSeconds: 0.012,
+                          envelopeReleaseSeconds: 0.16,
+                          closeSeconds: 0.018,
                           openSeconds: 0.005)
             }
         }
@@ -56,6 +74,7 @@ final class AudioNoiseProcessor {
         init(highPassHz: Double,
              thresholdDB: Float,
              floorDB: Float,
+             outputGain: Float,
              expansion: Float,
              envelopeAttackSeconds: Double,
              envelopeReleaseSeconds: Double,
@@ -64,6 +83,7 @@ final class AudioNoiseProcessor {
             self.highPassHz = highPassHz
             self.thresholdDB = thresholdDB
             self.floorDB = floorDB
+            self.outputGain = outputGain
             self.expansion = expansion
             self.envelopeAttackSeconds = envelopeAttackSeconds
             self.envelopeReleaseSeconds = envelopeReleaseSeconds
@@ -294,6 +314,11 @@ final class AudioNoiseProcessor {
         let gainCoefficient = target < currentGain[index] ? closeCoefficient : openCoefficient
         currentGain[index] += (target - currentGain[index]) * gainCoefficient
 
-        return filtered * currentGain[index]
+        let output = filtered * currentGain[index] * profile.outputGain
+        let magnitude = abs(output)
+        guard profile.outputGain > 1, magnitude > 0.85 else { return output }
+        let limiterCurve = Float(exp(-Double(magnitude - 0.85) / 0.14))
+        let limitedMagnitude = 0.85 + 0.14 * (1 - limiterCurve)
+        return output < 0 ? -limitedMagnitude : limitedMagnitude
     }
 }
