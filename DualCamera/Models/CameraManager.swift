@@ -832,13 +832,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         isCamerasSwapped ? frontCamera : backCamera
     }
 
-    /// Применяет пресет баланса белого.
-    ///
-    /// ВАЖНО: баланс белого НЕ выставляется на устройстве. В MultiCam любые
-    /// изменения белого (`whiteBalanceMode`, `setWhiteBalanceModeLocked`)
-    /// приводят к жёсткому падению внутри AVFoundation, которое нельзя
-    /// перехватить (`@try/@catch` не помогает, это abort, а не NSException).
-    /// Поэтому белый баланс применяется программно к кадру: см. `whiteBalanceTarget`.
+    /// Применяет пресет к датчику основной камеры.
     func setWhiteBalancePreset(_ preset: WhiteBalancePreset) {
         updateOnMain {
             self.whiteBalancePreset = preset
@@ -847,34 +841,101 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             }
             self.isWhiteBalanceManual = false
             self.imageAdjustmentError = nil
-            self.clearPreviewImageIfUnprocessed()
+        }
+
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.mainDevice else { return }
+            guard (try? device.lockForConfiguration()) != nil else {
+                self.updateOnMain {
+                    self.imageAdjustmentError = "Баланс белого: не удалось заблокировать камеру для настройки."
+                }
+                return
+            }
+
+            var failure: String?
+            if let temperature = preset.temperature {
+                if !Self.applyLockedWhiteBalance(to: device, temperature: temperature, tint: 0) {
+                    failure = "Пресет «\(preset.title)» недоступен на этой камере."
+                }
+            } else if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                failure = DCPerformCatchingException {
+                    device.whiteBalanceMode = .continuousAutoWhiteBalance
+                }
+            } else {
+                failure = "Автоматический баланс белого не поддерживается этой камерой."
+            }
+
+            device.unlockForConfiguration()
+            if let failure {
+                NSLog("[DualCamera] White-balance preset failed: %@", failure)
+            }
+            self.updateOnMain {
+                self.imageAdjustmentError = failure.map { "Баланс белого: \($0)" }
+            }
         }
     }
 
-    /// Ручная цветовая температура (тоже программно, без изменения устройства).
+    /// Устанавливает ручную цветовую температуру датчика.
     func setWhiteBalanceTemperature(_ kelvin: Float) {
         let clamped = min(max(kelvin.isFinite ? kelvin : 5500, 2500), 8500)
         updateOnMain {
             self.isWhiteBalanceManual = true
             self.whiteBalanceTemperature = clamped
             self.whiteBalancePreset = .auto
-            self.clearPreviewImageIfUnprocessed()
+            self.imageAdjustmentError = nil
+        }
+
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.mainDevice else { return }
+            guard (try? device.lockForConfiguration()) != nil else {
+                self.updateOnMain {
+                    self.imageAdjustmentError = "Баланс белого: не удалось заблокировать камеру для настройки."
+                }
+                return
+            }
+
+            let applied = Self.applyLockedWhiteBalance(to: device, temperature: clamped, tint: 0)
+            device.unlockForConfiguration()
+            self.updateOnMain {
+                self.imageAdjustmentError = applied
+                    ? nil
+                    : "Баланс белого: эта температура недоступна на камере."
+            }
         }
     }
 
-    /// Убирает обработанный кадр, если ни фильтр, ни баланс белого не нужны:
-    /// иначе на экране застынет последний кадр с коррекцией.
-    private func clearPreviewImageIfUnprocessed() {
-        guard whiteBalanceTarget == nil, videoFilter == .original else { return }
-        backFilteredPreviewImage = nil
-        frontFilteredPreviewImage = nil
-    }
+    private static func applyLockedWhiteBalance(to device: AVCaptureDevice,
+                                                temperature: Float,
+                                                tint: Float) -> Bool {
+        guard device.isWhiteBalanceModeSupported(.locked) else { return false }
+        let values = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: temperature,
+                                                                          tint: tint)
+        var gains = device.deviceWhiteBalanceGains(for: values)
+        guard gains.redGain.isFinite, gains.greenGain.isFinite, gains.blueGain.isFinite else {
+            return false
+        }
 
-    /// Температура для программной коррекции: `nil` — автоматический баланс.
-    var whiteBalanceTarget: Float? {
-        if isWhiteBalanceManual { return whiteBalanceTemperature }
-        guard let temperature = whiteBalancePreset.temperature else { return nil }
-        return temperature
+        let maxGain = device.maxWhiteBalanceGain
+        guard maxGain.isFinite, maxGain >= 1 else { return false }
+        let upper = max(gains.redGain, max(gains.greenGain, gains.blueGain))
+        if upper > maxGain {
+            let scale = maxGain / upper
+            gains.redGain *= scale
+            gains.greenGain *= scale
+            gains.blueGain *= scale
+        }
+        guard gains.redGain >= 1, gains.greenGain >= 1, gains.blueGain >= 1,
+              gains.redGain <= maxGain, gains.greenGain <= maxGain, gains.blueGain <= maxGain else {
+            return false
+        }
+
+        if let failure = DCPerformCatchingException({
+            device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+        }) {
+            NSLog("[DualCamera] setWhiteBalanceModeLocked failed: %@", failure)
+            return false
+        }
+        return true
     }
 
     /// Текущая цветовая температура устройства в кельвинах.
@@ -1962,12 +2023,20 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         // Принудительно SDR: на новых iOS HDR-видео в превью может
         // показываться белым экраном (особенно у фронтальной камеры).
         device.activeColorSpace = .sRGB
-        device.automaticallyAdjustsVideoHDREnabled = false
-        device.isVideoHDREnabled = false
+        let hdrFailure = DCPerformCatchingException {
+            device.automaticallyAdjustsVideoHDREnabled = false
+            device.isVideoHDREnabled = false
+        }
         let fps = CMTime(value: 1, timescale: CMTimeScale(frameRate))
         device.activeVideoMinFrameDuration = fps
         device.activeVideoMaxFrameDuration = fps
         device.unlockForConfiguration()
+        if let hdrFailure {
+            throw NSError(domain: "DualCamera.CameraConfiguration",
+                          code: 1,
+                          userInfo: [NSLocalizedDescriptionKey:
+                                        "Не удалось отключить HDR камеры: \(hdrFailure)"])
+        }
     }
 
     /// Selects the closest format supported by MultiCam and the requested frame rate.
@@ -2153,7 +2222,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                                            front: secondary,
                                            layout: layout,
                                            shape: pipShape,
-                                           whiteBalanceTemperature: whiteBalanceTarget,
                                            splitOrientation: splitOrientation,
                                            splitRatio: splitRatio,
                                            isSecondaryCameraVisible: isSecondaryCameraVisible,
@@ -2198,8 +2266,11 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             }
         }
         metadata.lensModel = metadata.lensDescription
-        metadata.whiteBalanceAuto = !isWhiteBalanceManual
-        if isWhiteBalanceManual { metadata.whiteBalanceKelvin = Int(whiteBalanceTemperature.rounded()) }
+        let isAutoWhiteBalance = whiteBalancePreset == .auto && !isWhiteBalanceManual
+        metadata.whiteBalanceAuto = isAutoWhiteBalance
+        if !isAutoWhiteBalance {
+            metadata.whiteBalanceKelvin = Int(whiteBalanceTemperature.rounded())
+        }
         if let location = LocationProvider.shared.location {
             metadata.latitude = location.coordinate.latitude
             metadata.longitude = location.coordinate.longitude
@@ -2636,16 +2707,15 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             }
         }
 
-        // Превью: обработанный кадр нужен при выбранном фильтре или ручном балансе белого.
-        let whiteBalance = whiteBalanceTarget
-        let needsProcessing = filter != .original || whiteBalance != nil
+        // Превью: обработанный кадр нужен только при выбранном фильтре.
+        let needsProcessing = filter != .original
         let backNeedsImage = needsProcessing && previewCamera == .back
         let frontNeedsImage = needsProcessing && previewCamera == .front
         if backNeedsImage, let buffer = currentBackBuffer {
-            schedulePreviewImage(buffer, filter: filter, whiteBalance: whiteBalance, camera: .back)
+            schedulePreviewImage(buffer, filter: filter, camera: .back)
         }
         if frontNeedsImage, let buffer = currentFrontBuffer {
-            schedulePreviewImage(buffer, filter: filter, whiteBalance: whiteBalance, camera: .front)
+            schedulePreviewImage(buffer, filter: filter, camera: .front)
         }
 
         guard let activeRecorder else { return }
@@ -2673,7 +2743,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     /// Готовит кадр превью в фоне с выбранным фильтром.
     private func schedulePreviewImage(_ buffer: CVPixelBuffer,
                                       filter: VideoFilter,
-                                      whiteBalance: Float?,
                                       camera: MovieCaptureDelegate.Camera) {
         guard filterPreviewSlot.wait(timeout: .now()) == .success else { return }
         let previewSlot = filterPreviewSlot
@@ -2681,13 +2750,12 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             defer { previewSlot.signal() }
             guard let self else { return }
             do {
-                let image = try self.makeFilteredPreviewImage(buffer, filter: filter, whiteBalance: whiteBalance)
+                let image = try self.makeFilteredPreviewImage(buffer, filter: filter)
                 self.updateOnMain {
                     // Кадр мог устареть, пока он готовился.
                     self.filterStateLock.lock()
                     let isCurrent = self.captureVideoFilter == filter
                         && self.filterPreviewCamera == camera
-                        && self.whiteBalanceTarget == whiteBalance
                     self.filterStateLock.unlock()
                     guard isCurrent else { return }
                     if camera == .back {
@@ -2703,13 +2771,8 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     }
 
     private func makeFilteredPreviewImage(_ buffer: CVPixelBuffer,
-                                          filter: VideoFilter,
-                                          whiteBalance: Float?) throws -> UIImage {
-        var source = CIImage(cvPixelBuffer: buffer)
-        if let whiteBalance {
-            source = Self.applyingWhiteBalance(whiteBalance, to: source)
-        }
-        let filtered = try filter.applying(to: source)
+                                          filter: VideoFilter) throws -> UIImage {
+        let filtered = try filter.applying(to: CIImage(cvPixelBuffer: buffer))
         let maxDimension = max(filtered.extent.width, filtered.extent.height)
         let scale = min(1, VideoFilter.previewMaxDimension / max(maxDimension, 1))
         let preview = filtered.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
@@ -2719,18 +2782,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             throw CameraError.filterProcessingFailed
         }
         return UIImage(cgImage: cgImage)
-    }
-
-    /// Программная коррекция баланса белого: `CITemperatureAndTint`.
-    /// Нейтралью считаем 6500K (портретная дневная точка), целимся в заданную
-    /// температуру: выше 6500 — теплее, ниже — холоднее.
-    static func applyingWhiteBalance(_ temperature: Float, to image: CIImage) -> CIImage {
-        guard temperature.isFinite else { return image }
-        let clamped = min(max(temperature, 2500), 8500)
-        return image.applyingFilter("CITemperatureAndTint", parameters: [
-            "inputNeutral": CIVector(x: 6500, y: 0),
-            "inputTargetNeutral": CIVector(x: CGFloat(clamped), y: 0)
-        ])
     }
 
     private func reportFilterPreviewError(_ error: Error) {
@@ -2758,7 +2809,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             videoFilter: filter?.filter ?? .original,
             filterTarget: filter?.target ?? .primary,
             camerasSwapped: cameraSwap?.isSwapped ?? recordingCamerasSwapped,
-            whiteBalanceTemperature: whiteBalanceTarget,
             pipOffsetFraction: pip?.offsetFraction ?? recordingPipOffsetFraction,
             pipWidthFraction: pip?.widthFraction ?? recordingPipWidthFraction,
             photo: photo?.image,

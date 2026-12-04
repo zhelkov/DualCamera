@@ -1592,9 +1592,10 @@ struct ContentView: View {
                 }
             }
             .foregroundStyle(active ? Color.black : Color.white)
-            .frame(maxWidth: .infinity, minHeight: 26)
+            .frame(maxWidth: .infinity, minHeight: 36)
             .background(active ? HUDTheme.yellow : Color.white.opacity(0.16),
                         in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(preset.title)

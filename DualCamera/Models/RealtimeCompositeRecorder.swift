@@ -13,8 +13,6 @@ final class RealtimeCompositeRecorder {
         let videoFilter: VideoFilter
         let filterTarget: VideoFilterTarget
         let camerasSwapped: Bool
-        /// Программный баланс белого (кельвины); nil — автоматический.
-        var whiteBalanceTemperature: Float?
         let pipOffsetFraction: CGSize
         let pipWidthFraction: CGFloat
         let photo: UIImage?
@@ -233,12 +231,8 @@ final class RealtimeCompositeRecorder {
                          state: FrameState,
                          elapsed: TimeInterval) -> CIImage? {
         let canvas = CGRect(origin: .zero, size: renderSize)
-        var frontImage = front
-        var backImage = back
-        if let whiteBalance = state.whiteBalanceTemperature {
-            frontImage = CameraManager.applyingWhiteBalance(whiteBalance, to: frontImage)
-            backImage = CameraManager.applyingWhiteBalance(whiteBalance, to: backImage)
-        }
+        let frontImage = front
+        let backImage = back
         let rawMain = state.camerasSwapped ? frontImage : backImage
         let rawSmall = state.camerasSwapped ? backImage : frontImage
         let filteredMain: CIImage

@@ -30,7 +30,6 @@ enum PhotoMerger {
                       front: UIImage,
                       layout: CaptureLayout,
                       shape: PipShape,
-                      whiteBalanceTemperature: Float? = nil,
                       splitOrientation: SplitOrientation = .vertical,
                       splitRatio: CGFloat = SplitRatio.defaultValue,
                       isSecondaryCameraVisible: Bool = true,
@@ -50,12 +49,6 @@ enum PhotoMerger {
         // Приводим к вертикальной ориентации, чтобы размеры были честными.
         var back = normalized(back)
         var front = normalized(front)
-
-        // Баланс белого применяем программно к обеим камерам.
-        if let whiteBalanceTemperature {
-            back = try applyWhiteBalance(whiteBalanceTemperature, to: back)
-            front = try applyWhiteBalance(whiteBalanceTemperature, to: front)
-        }
 
         // Если целевой кадр горизонтальный, а основной снимок вертикальный,
         // разворачиваем его: иначе в готовом файле картинка окажется боком.
@@ -112,20 +105,6 @@ enum PhotoMerger {
             result = overlay(DrawingRenderer.renderTimestamp(timestamp, size: result.size), on: result)
         }
         return result
-    }
-
-    private static func applyWhiteBalance(_ temperature: Float, to image: UIImage) throws -> UIImage {
-        guard temperature.isFinite, let source = CIImage(image: image) else { return image }
-        let clamped = min(max(temperature, 2500), 8500)
-        let adjusted = source.applyingFilter("CITemperatureAndTint", parameters: [
-            "inputNeutral": CIVector(x: 6500, y: 0),
-            "inputTargetNeutral": CIVector(x: CGFloat(clamped), y: 0)
-        ])
-        let extent = adjusted.extent.integral
-        guard let cgImage = filterContext.createCGImage(adjusted, from: extent) else {
-            throw CameraError.filterProcessingFailed
-        }
-        return UIImage(cgImage: cgImage, scale: image.scale, orientation: .up)
     }
 
     private static func apply(_ filter: VideoFilter, to image: UIImage) throws -> UIImage {
