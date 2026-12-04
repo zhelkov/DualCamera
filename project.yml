@@ -18,9 +18,9 @@ targets:
       - path: DualCamera
         excludes:
           - Resources/**
-    resources:
       - path: DualCamera/Resources/DeepFilterNetModels
         type: folder
+        buildPhase: resources
     dependencies:
       - package: DeepFilterNet-mlx
         product: DeepFilterNetCoreML
