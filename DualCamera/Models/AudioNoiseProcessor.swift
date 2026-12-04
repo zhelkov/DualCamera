@@ -32,6 +32,8 @@ final class AudioNoiseProcessor {
             switch mode {
             case .off:
                 return nil
+            case .ai:
+                return nil
             case .system:
                 // Apple убирает фон на уровне аудиосессии; здесь компенсируем
                 // возможное снижение уровня и ограничиваем пики.

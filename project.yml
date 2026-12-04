@@ -5,12 +5,25 @@ options:
     iOS: '17.0'
   createIntermediateGroups: true
 
+packages:
+  DeepFilterNet-mlx:
+    url: https://github.com/kylehowells/DeepFilterNet-mlx.git
+    revision: c6c4b9dc98c62bfa90ed66c5fd4f5d54e88c7b4f
+
 targets:
   DualCamera:
     type: application
     platform: iOS
     sources:
-      - DualCamera
+      - path: DualCamera
+        excludes:
+          - Resources/**
+    resources:
+      - path: DualCamera/Resources/DeepFilterNetModels
+        type: folder
+    dependencies:
+      - package: DeepFilterNet-mlx
+        product: DeepFilterNetCoreML
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.DualCamera
@@ -20,8 +33,8 @@ targets:
         TARGETED_DEVICE_FAMILY: '1'
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        CURRENT_PROJECT_VERSION: '133'
-        MARKETING_VERSION: '1.8.84'
+        CURRENT_PROJECT_VERSION: '134'
+        MARKETING_VERSION: '1.8.85'
         INFOPLIST_KEY_NSCameraUsageDescription: 'Для одновременной съёмки с передней и задней камер.'
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 'Для записи звука вместе с видео.'
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 'Для автоматического сохранения готовых фото и видео в медиатеку.'

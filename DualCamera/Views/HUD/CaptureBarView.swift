@@ -9,6 +9,7 @@ struct CaptureBarView: View {
     let isFrontLightAvailable: Bool
     let isRecording: Bool
     let isCapturing: Bool
+    let isProcessingAudio: Bool
     let isApplyingSettings: Bool
     let hapticsEnabled: Bool
     let recordingDuration: String
@@ -32,7 +33,7 @@ struct CaptureBarView: View {
                                             isCapture: true,
                                             size: HUDTheme.captureButtonSize,
                                             cornerRadius: HUDTheme.captureButtonCornerRadius))
-            .disabled(!isFrontLightAvailable || isApplyingSettings)
+            .disabled(!isFrontLightAvailable || isApplyingSettings || isProcessingAudio)
             .accessibilityLabel(isFrontLightOn
                                 ? "Выключить фронтальную подсветку"
                                 : "Включить фронтальную подсветку")
@@ -47,16 +48,16 @@ struct CaptureBarView: View {
             .buttonStyle(HUDIconButtonStyle(isActive: isTorchOn, isCapture: true,
                                             size: HUDTheme.captureButtonSize,
                                             cornerRadius: HUDTheme.captureButtonCornerRadius))
-            .disabled(!hasTorch || isApplyingSettings)
+            .disabled(!hasTorch || isApplyingSettings || isProcessingAudio)
             .accessibilityLabel(isTorchOn ? "Выключить фонарик" : "Включить фонарик")
 
             Spacer(minLength: 0)
 
-            if isCapturing {
+            if isProcessingAudio || isCapturing {
                 ProgressView()
                     .tint(.white)
                     .frame(width: HUDTheme.recordButtonSize, height: HUDTheme.recordButtonSize)
-                    .accessibilityLabel("Сохранение снимка")
+                    .accessibilityLabel(isProcessingAudio ? "Обработка звука" : "Сохранение снимка")
             } else {
                 Button {
                     playHaptic()
@@ -81,7 +82,7 @@ struct CaptureBarView: View {
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .disabled(isApplyingSettings)
+                .disabled(isApplyingSettings || isProcessingAudio)
                 .accessibilityLabel(isRecording ? "Остановить запись" : "Начать запись")
             }
 
@@ -96,7 +97,7 @@ struct CaptureBarView: View {
             }
             .buttonStyle(HUDIconButtonStyle(isCapture: true, size: HUDTheme.captureButtonSize,
                                             cornerRadius: HUDTheme.captureButtonCornerRadius))
-            .disabled(isApplyingSettings)
+            .disabled(isApplyingSettings || isProcessingAudio)
             .accessibilityLabel("Поменять камеры местами")
 
             Button {
@@ -108,7 +109,7 @@ struct CaptureBarView: View {
             }
             .buttonStyle(HUDIconButtonStyle(isCapture: true, size: HUDTheme.captureButtonSize,
                                             cornerRadius: HUDTheme.captureButtonCornerRadius))
-            .disabled(isRecording || isCapturing || isApplyingSettings)
+            .disabled(isRecording || isCapturing || isApplyingSettings || isProcessingAudio)
             .accessibilityLabel("Сделать фото")
         }
         .overlay(alignment: .top) {

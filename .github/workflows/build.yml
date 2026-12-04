@@ -7,13 +7,16 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Install XcodeGen
         run: brew install xcodegen
+
+      - name: Download offline noise model
+        run: bash .github/scripts/download-deepfilternet-model.sh
 
       - name: Generate Xcode project
         run: xcodegen generate

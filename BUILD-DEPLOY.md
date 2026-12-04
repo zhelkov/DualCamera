@@ -3,7 +3,7 @@
 ## Среда
 
 - Пользователь работает на **Windows** (у него нет Mac и Xcode).
-- Сборка выполняется **в облаке**: GitHub Actions на macOS-раннере (`.github/workflows/build.yml`, `runs-on: macos-15-intel`; arm64-раннеры часто не выдаются).
+- Сборка выполняется **в облаке**: GitHub Actions на macOS-26 (`.github/workflows/build.yml`), необходимом для Swift 6.2-зависимости Core ML-шумоподавления.
 - Установлен и авторизован GitHub CLI (`gh`). Из PowerShell он доступен как `gh`.
 - Репозиторий публичный → сборки бесплатны.
 
@@ -21,11 +21,11 @@ gh workflow run "Build IPA" --ref feature/new-hud
 
 1. Внести правки в файлы проекта.
 
-2. Поднять версию в `project.yml` (иначе пользователь не отличит сборки):
+2. При сборке GitHub Actions скачивает зафиксированную версию DeepFilterNet3 и проверяет SHA-256; модель добавляется в IPA для офлайн-обработки. Поднять версию в `project.yml` (иначе пользователь не отличит сборки):
 
    ```
-   CURRENT_PROJECT_VERSION: '129'      # +1 к предыдущему
-   MARKETING_VERSION: '1.8.80'         # +0.0.1
+   CURRENT_PROJECT_VERSION: '134'      # +1 к предыдущему
+   MARKETING_VERSION: '1.8.85'         # +0.0.1
    ```
 
 3. Закоммитить, запушить, запустить сборку:

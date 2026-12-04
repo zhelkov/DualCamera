@@ -77,6 +77,8 @@ enum AudioNoiseSuppression: String, CaseIterable, Identifiable, Hashable {
     case soft
     /// Сильная DSP-обработка: шум улицы, шипение.
     case strong
+    /// Локальное нейросетевое подавление шума.
+    case ai
 
     var id: String { rawValue }
 
@@ -86,6 +88,7 @@ enum AudioNoiseSuppression: String, CaseIterable, Identifiable, Hashable {
         case .system: return "Системное"
         case .soft: return "Мягкое"
         case .strong: return "Сильное"
+        case .ai: return "ИИ"
         }
     }
 
@@ -95,6 +98,7 @@ enum AudioNoiseSuppression: String, CaseIterable, Identifiable, Hashable {
         case .system: return "Обработка Apple и усиление уровня примерно на 3 дБ; пики ограничиваются."
         case .soft: return "Срезает низкий гул транспорта и приглушает фон в паузах."
         case .strong: return "Больше срезает низкий шум транспорта; голос может стать тоньше."
+        case .ai: return "DeepFilterNet3 обрабатывает готовую запись на устройстве; доступно для съёмки камер."
         }
     }
 

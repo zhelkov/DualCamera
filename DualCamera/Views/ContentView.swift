@@ -1670,6 +1670,7 @@ struct ContentView: View {
                     isFrontLightAvailable: isFrontLightAvailable,
                     isRecording: camera.isRecording,
                     isCapturing: camera.isCapturing,
+                    isProcessingAudio: camera.isProcessingAudio,
                     isApplyingSettings: camera.isApplyingSettings,
                     hapticsEnabled: settings.hapticsEnabled,
                     recordingDuration: durationString(camera.recordingDuration),

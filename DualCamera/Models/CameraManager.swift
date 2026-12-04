@@ -33,6 +33,8 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     private(set) var lastMergedVideoURL: URL?
     /// Идёт ли запись видео.
     private(set) var isRecording = false
+    /// Выполняется локальное шумоподавление после записи.
+    private(set) var isProcessingAudio = false
     private(set) var isApplyingSettings = false
     /// Длительность текущей записи.
     private(set) var recordingDuration: TimeInterval = 0
@@ -1200,6 +1202,10 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                         photoOverlayInnerOffsetFraction: CGSize = .zero,
                         photoOverlayOpacity: CGFloat = 1) {
         guard isConfigured, !isRecording, !isApplyingSettings else { return }
+        guard !isProcessingAudio else {
+            showError("Дождитесь окончания обработки звука перед следующей записью.")
+            return
+        }
         if importedVideoURL != nil, captureSettings.audioQuality == .appleLossless {
             showError("Apple Lossless недоступен при записи с импортированным видео.")
             return
@@ -1209,6 +1215,12 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         let orientationAtStart = currentInterfaceVideoOrientation()
         let swappedAtStart = isCamerasSwapped
         let importedVideoAtStart = importedVideoURL
+        let settingsAtStart = captureSettings
+        let noiseSuppressionAtStart = settingsAtStart.noiseSuppression
+        if noiseSuppressionAtStart == .ai, importedVideoAtStart != nil {
+            showError("ИИ-шумоподавление пока доступно только для записи с камер без импортированного видео.")
+            return
+        }
         // Склейка идёт на лету, как раньше; импортированное видео
         // по-прежнему склеивается после остановки.
         let useRealtimeComposite = importedVideoAtStart == nil
@@ -1219,11 +1231,12 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         let secondaryCameraVisibleAtStart = isSecondaryCameraVisible
         let videoFilterAtStart = videoFilter
         let filterTargetAtStart = activeFilterTarget
-        let settingsAtStart = captureSettings
-        let noiseSuppressionAtStart = settingsAtStart.noiseSuppression
         let portraitAtStart = orientationAtStart == .portrait || orientationAtStart == .portraitUpsideDown
         updateOnMain {
             self.isRecording = true
+            if noiseSuppressionAtStart == .ai {
+                self.lastMergedVideoURL = nil
+            }
             self.recordingDuration = 0
             self.startRecordingTimer(initialOffsetFraction: pipOffsetFraction,
                                      widthFraction: pipWidthFraction,
@@ -1397,10 +1410,33 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                         guard let self else { return }
                         switch result {
                         case .success(let url):
-                            self.updateOnMain {
-                                self.lastMergedVideoURL = url
-                                self.isRecording = false
-                                self.stopRecordingTimer()
+                            if self.recordingCaptureSettings.noiseSuppression == .ai {
+                                self.updateOnMain {
+                                    self.isRecording = false
+                                    self.isProcessingAudio = true
+                                    self.stopRecordingTimer()
+                                }
+                                Task {
+                                    do {
+                                        let enhancedURL = try await DeepFilterNetAudioPostProcessor.process(videoURL: url)
+                                        self.updateOnMain {
+                                            self.lastMergedVideoURL = enhancedURL
+                                            self.isProcessingAudio = false
+                                        }
+                                    } catch {
+                                        self.updateOnMain {
+                                            self.lastMergedVideoURL = url
+                                            self.isProcessingAudio = false
+                                            self.errorMessage = "ИИ-обработка не удалась; сохранена исходная запись. \(error.localizedDescription)"
+                                        }
+                                    }
+                                }
+                            } else {
+                                self.updateOnMain {
+                                    self.lastMergedVideoURL = url
+                                    self.isRecording = false
+                                    self.stopRecordingTimer()
+                                }
                             }
                         case .failure(let error):
                             self.updateOnMain {
