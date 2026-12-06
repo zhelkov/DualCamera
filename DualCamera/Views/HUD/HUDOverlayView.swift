@@ -32,6 +32,10 @@ struct HUDOverlayView: View {
                 .frame(maxWidth: size.width - 2 * HUDTheme.controlColumnInset)
                 .position(x: size.width / 2,
                           y: topStripHeight + HUDTheme.statusLabelsYOffset)
+                .opacity(arePanelsHidden ? 0 : 1)
+                .allowsHitTesting(!arePanelsHidden)
+                .animation(.easeInOut(duration: HUDTheme.stateTransitionDuration),
+                           value: arePanelsHidden)
 
             topControls
                 .frame(width: max(0, size.width - 2 * HUDTheme.controlColumnInset))

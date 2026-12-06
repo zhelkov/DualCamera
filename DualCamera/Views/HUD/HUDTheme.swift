@@ -157,6 +157,8 @@ enum HUDTheme {
     static let settingsOptionFontSize: CGFloat = 12
     static let settingsOptionHeight: CGFloat = 37
     static let settingsOptionHorizontalPadding: CGFloat = 7
+    /// Допустимое сжатие подписи, чтобы ряд кнопок не выходил за блок.
+    static let settingsOptionMinimumScale: CGFloat = 0.7
     static let settingsOptionCornerRadius: CGFloat = 10
     static let settingsTextFieldPadding: CGFloat = 10
     static let settingsTextFieldCornerRadius: CGFloat = 10
@@ -211,6 +213,12 @@ enum HUDTheme {
     static let teleprompterRemoteAxisInset: CGFloat = 26
     static let teleprompterRemoteCornerInset: CGFloat = 4
     static let teleprompterRemoteCornerHitSize: CGFloat = 26
+    /// Центр боковых стрелок пульта: на одной линии с центром угловых кнопок.
+    static let teleprompterRemoteSideArrowInset: CGFloat =
+        teleprompterRemoteCornerInset + teleprompterRemoteCornerHitSize / 2
+    /// Горизонтальная ось пульта доходит под боковые стрелки.
+    static let teleprompterRemoteSideAxisInset: CGFloat =
+        teleprompterRemoteSideArrowInset - 7
     /// Увеличенная зона нажатия кнопки из шести точек: перекрывает все точки.
     static let teleprompterDotsHitSize: CGFloat = 46
     /// Высота строки повёрнутого текста (дата/время в ландшафте).

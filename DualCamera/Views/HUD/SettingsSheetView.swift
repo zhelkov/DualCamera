@@ -239,8 +239,10 @@ struct SettingsSheetView: View {
             Text(title)
                 .font(.system(size: HUDTheme.settingsOptionFontSize, weight: .medium))
                 .foregroundStyle(isSelected ? HUDTheme.yellow : HUDTheme.settingsOptionText)
-                .frame(maxWidth: .infinity, minHeight: HUDTheme.settingsOptionHeight)
+                .lineLimit(1)
+                .minimumScaleFactor(HUDTheme.settingsOptionMinimumScale)
                 .padding(.horizontal, HUDTheme.settingsOptionHorizontalPadding)
+                .frame(maxWidth: .infinity, minHeight: HUDTheme.settingsOptionHeight)
                 .background {
                     RoundedRectangle(cornerRadius: HUDTheme.settingsOptionCornerRadius)
                         .fill(isSelected ? HUDTheme.settingsSelectedFill : .clear)

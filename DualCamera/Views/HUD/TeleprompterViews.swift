@@ -365,7 +365,8 @@ struct TeleprompterRemoteView: View {
                 .position(panelCenter)
             Rectangle()
                 .fill(Color.white.opacity(0.16))
-                .frame(width: size.width - HUDTheme.teleprompterRemoteAxisInset * 2, height: 1)
+                .frame(width: max(0, size.width - HUDTheme.teleprompterRemoteSideAxisInset * 2),
+                       height: 1)
                 .position(panelCenter)
         }
         .allowsHitTesting(false)
@@ -384,11 +385,12 @@ struct TeleprompterRemoteView: View {
             Image(systemName: "chevron.left.2")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(HUDTheme.primaryIcon)
-                .position(x: HUDTheme.teleprompterRemoteAxisInset + 2, y: panelCenter.y)
+                .position(x: HUDTheme.teleprompterRemoteSideArrowInset, y: panelCenter.y)
             Image(systemName: "chevron.right.2")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(HUDTheme.primaryIcon)
-                .position(x: size.width - HUDTheme.teleprompterRemoteAxisInset - 2, y: panelCenter.y)
+                .position(x: size.width - HUDTheme.teleprompterRemoteSideArrowInset,
+                          y: panelCenter.y)
         }
         .allowsHitTesting(false)
     }
@@ -414,8 +416,8 @@ struct TeleprompterRemoteView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .position(x: HUDTheme.teleprompterRemoteCornerInset + HUDTheme.teleprompterDotsHitSize / 2,
-                  y: HUDTheme.teleprompterRemoteCornerInset + HUDTheme.teleprompterDotsHitSize / 2)
+        .position(x: HUDTheme.teleprompterRemoteCornerInset + HUDTheme.teleprompterRemoteCornerHitSize / 2,
+                  y: HUDTheme.teleprompterRemoteCornerInset + HUDTheme.teleprompterRemoteCornerHitSize / 2)
         .accessibilityLabel("Вернуться к вводу текста и скрыть пульт")
     }
 
