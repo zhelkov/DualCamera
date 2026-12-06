@@ -685,14 +685,16 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
 
     // MARK: - Зум, фонарик, фокус
 
-    /// Живое изменение зума во время перетаскивания. Значение показываем
-    /// сразу, а объектив переключаем на пороге: иначе ползунок замирает на 1×
-    /// и перескакивает на 0,5× только при отпускании.
+    /// Живое изменение цифрового зума. Переключение объективов выполняется
+    /// только после отпускания жеста, чтобы не пересобирать MultiCam-сессию
+    /// многократно за одно перетаскивание.
     func setZoom(_ factor: CGFloat) {
-        pendingZoomFactor = factor
-        updateOnMain { self.zoomFactor = factor }
-        applyZoom(factor, publish: false)
-        switchLensIfNeeded(for: factor)
+        let target = isRecording || isCapturing
+            ? min(max(factor, minZoomFactor), maxZoomFactor)
+            : factor
+        pendingZoomFactor = target
+        updateOnMain { self.zoomFactor = target }
+        applyZoom(target, publish: false)
     }
 
     /// Завершение жеста: фиксируем итоговое значение и, если нужно, объектив.
@@ -706,7 +708,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     /// Переключает задний объектив, когда зум выходит за границы текущего.
     @discardableResult
     private func switchLensIfNeeded(for factor: CGFloat) -> Bool {
-        guard !isRecording, !isCapturing else { return false }
+        guard !isRecording, !isCapturing, !isApplyingSettings else { return false }
         if factor < 0.9, backLens == .wide, hasUltraWideBackCamera {
             switchBackLens(to: .ultraWide, targetZoom: factor)
             return true
@@ -743,12 +745,12 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             applyZoom(targetZoom)
             return
         }
-        let previousLens = backLens
-        backLens = lens
         updateOnMain { self.isApplyingSettings = true }
 
         sessionQueue.async { [weak self] in
             guard let self else { return }
+            let previousLens = self.backLens
+            self.backLens = lens
             // Замораживаем последний кадр: пересборка сессии на время
             // отключает превью, и без заглушки экран мигал чёрным.
             let snapshot = self.latestRealtimeBackBuffer.flatMap { self.makeSnapshot($0) }
@@ -1217,7 +1219,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         let importedVideoAtStart = importedVideoURL
         let settingsAtStart = captureSettings
         let noiseSuppressionAtStart = settingsAtStart.noiseSuppression
-        if noiseSuppressionAtStart == .ai, importedVideoAtStart != nil {
+        if noiseSuppressionAtStart.isAI, importedVideoAtStart != nil {
             showError("ИИ-шумоподавление пока доступно только для записи с камер без импортированного видео.")
             return
         }
@@ -1234,7 +1236,7 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         let portraitAtStart = orientationAtStart == .portrait || orientationAtStart == .portraitUpsideDown
         updateOnMain {
             self.isRecording = true
-            if noiseSuppressionAtStart == .ai {
+            if noiseSuppressionAtStart.isAI {
                 self.lastMergedVideoURL = nil
             }
             self.recordingDuration = 0
@@ -1410,7 +1412,8 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                         guard let self else { return }
                         switch result {
                         case .success(let url):
-                            if self.recordingCaptureSettings.noiseSuppression == .ai {
+                            let noiseSuppression = self.recordingCaptureSettings.noiseSuppression
+                            if noiseSuppression.isAI {
                                 self.updateOnMain {
                                     self.isRecording = false
                                     self.isProcessingAudio = true
@@ -1418,7 +1421,10 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
                                 }
                                 Task {
                                     do {
-                                        let enhancedURL = try await DeepFilterNetAudioPostProcessor.process(videoURL: url)
+                                        let enhancedURL = try await DeepFilterNetAudioPostProcessor.process(
+                                            videoURL: url,
+                                            aiMix: noiseSuppression.aiMix ?? 1
+                                        )
                                         self.updateOnMain {
                                             self.lastMergedVideoURL = enhancedURL
                                             self.isProcessingAudio = false

@@ -24,8 +24,8 @@ gh workflow run "Build IPA" --ref feature/new-hud
 2. При сборке GitHub Actions скачивает зафиксированную версию DeepFilterNet3 и проверяет SHA-256; модель добавляется в IPA для офлайн-обработки. Поднять версию в `project.yml` (иначе пользователь не отличит сборки):
 
    ```
-   CURRENT_PROJECT_VERSION: '134'      # +1 к предыдущему
-   MARKETING_VERSION: '1.8.85'         # +0.0.1
+   CURRENT_PROJECT_VERSION: '135'      # +1 к предыдущему
+   MARKETING_VERSION: '1.8.86'         # +0.0.1
    ```
 
 3. Закоммитить, запушить, запустить сборку:

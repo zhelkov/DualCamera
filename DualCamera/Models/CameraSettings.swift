@@ -73,12 +73,12 @@ enum AudioNoiseSuppression: String, CaseIterable, Identifiable, Hashable {
     case off
     /// Встроенная обработка Apple (voice processing).
     case system
-    /// Лёгкая DSP-обработка: гул, ветер, тихий фон.
-    case soft
-    /// Сильная DSP-обработка: шум улицы, шипение.
-    case strong
-    /// Локальное нейросетевое подавление шума.
-    case ai
+    /// Смешивает исходный звук с результатом DeepFilterNet3.
+    case aiSoft
+    /// Умеренное смешивание исходного и обработанного звука.
+    case aiNormal
+    /// Полный результат DeepFilterNet3.
+    case aiStrong
 
     var id: String { rawValue }
 
@@ -86,9 +86,9 @@ enum AudioNoiseSuppression: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .off: return "Выкл."
         case .system: return "Системное"
-        case .soft: return "Мягкое"
-        case .strong: return "Сильное"
-        case .ai: return "ИИ"
+        case .aiSoft: return "Мягкий ИИ"
+        case .aiNormal: return "Обычный"
+        case .aiStrong: return "Сильный"
         }
     }
 
@@ -96,14 +96,25 @@ enum AudioNoiseSuppression: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .off: return "Звук записывается без обработки."
         case .system: return "Обработка Apple и усиление уровня примерно на 3 дБ; пики ограничиваются."
-        case .soft: return "Срезает низкий гул транспорта и приглушает фон в паузах."
-        case .strong: return "Больше срезает низкий шум транспорта; голос может стать тоньше."
-        case .ai: return "DeepFilterNet3 обрабатывает готовую запись на устройстве; доступно для съёмки камер."
+        case .aiSoft: return "На 50% смешивает исходный звук с результатом DeepFilterNet3."
+        case .aiNormal: return "Смешивает 25% исходного звука с результатом DeepFilterNet3."
+        case .aiStrong: return "Полное подавление DeepFilterNet3; обработка после записи на устройстве."
         }
     }
 
     /// Использовать системный voice processing Apple.
     var usesSystemVoiceProcessing: Bool { self == .system }
+
+    var aiMix: Float? {
+        switch self {
+        case .aiSoft: return 0.5
+        case .aiNormal: return 0.75
+        case .aiStrong: return 1
+        case .off, .system: return nil
+        }
+    }
+
+    var isAI: Bool { aiMix != nil }
 
     /// Есть ли собственная обработка буферов.
     var usesProcessing: Bool { self != .off }
@@ -188,7 +199,18 @@ final class CameraSettings {
         resolution = VideoResolution(rawValue: defaults.string(forKey: Key.resolution) ?? "") ?? .p1080
         frameRate = VideoFrameRate(rawValue: defaults.integer(forKey: Key.frameRate)) ?? .fps30
         audioQuality = AudioRecordingQuality(rawValue: defaults.string(forKey: Key.audioQuality) ?? "") ?? .aac
-        noiseSuppression = AudioNoiseSuppression(rawValue: defaults.string(forKey: Key.noiseSuppression) ?? "") ?? .off
+        let savedNoiseSuppression = defaults.string(forKey: Key.noiseSuppression) ?? ""
+        switch savedNoiseSuppression {
+        case "soft":
+            noiseSuppression = .aiSoft
+        case "strong", "ai":
+            noiseSuppression = .aiStrong
+        default:
+            noiseSuppression = AudioNoiseSuppression(rawValue: savedNoiseSuppression) ?? .off
+        }
+        if noiseSuppression.rawValue != savedNoiseSuppression {
+            defaults.set(noiseSuppression.rawValue, forKey: Key.noiseSuppression)
+        }
         stabilizationEnabled = defaults.object(forKey: Key.stabilization) as? Bool ?? true
         teleprompterEnabled = defaults.bool(forKey: Key.teleprompter)
         teleprompterText = defaults.string(forKey: Key.teleprompterText) ?? ""

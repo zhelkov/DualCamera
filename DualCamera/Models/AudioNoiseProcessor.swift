@@ -2,8 +2,7 @@ import AVFoundation
 import AudioToolbox
 import Foundation
 
-/// Обрабатывает звук, который пишется в видео: убирает низкочастотный гул
-/// и приглушает тихий шум между словами.
+/// Применяет лёгкую коррекцию уровня к аудиобуферам системного режима.
 ///
 /// Работает прямо с буферами `AVCaptureAudioDataOutput`, поэтому не требует
 /// сети и сторонних библиотек. Обработка допустима для форматов PCM
@@ -30,9 +29,7 @@ final class AudioNoiseProcessor {
 
         init?(mode: AudioNoiseSuppression) {
             switch mode {
-            case .off:
-                return nil
-            case .ai:
+            case .off, .aiSoft, .aiNormal, .aiStrong:
                 return nil
             case .system:
                 // Apple убирает фон на уровне аудиосессии; здесь компенсируем
@@ -46,30 +43,6 @@ final class AudioNoiseProcessor {
                           envelopeReleaseSeconds: 0.16,
                           closeSeconds: 0.025,
                           openSeconds: 0.008)
-            case .soft:
-                // Сбалансированный профиль: срезает низкий гул транспорта
-                // и заметнее приглушает фон в паузах, не закрывая речь.
-                self.init(highPassHz: 130,
-                          thresholdDB: -40,
-                          floorDB: -14,
-                          outputGain: 1,
-                          expansion: 2.4,
-                          envelopeAttackSeconds: 0.012,
-                          envelopeReleaseSeconds: 0.16,
-                          closeSeconds: 0.025,
-                          openSeconds: 0.008)
-            case .strong:
-                // Более заметно убирает низкочастотный транспортный шум
-                // и фон между фразами; часть низкого тембра голоса теряется.
-                self.init(highPassHz: 170,
-                          thresholdDB: -34,
-                          floorDB: -22,
-                          outputGain: 1,
-                          expansion: 3,
-                          envelopeAttackSeconds: 0.008,
-                          envelopeReleaseSeconds: 0.16,
-                          closeSeconds: 0.018,
-                          openSeconds: 0.005)
             }
         }
 

@@ -6,7 +6,7 @@ enum DeepFilterNetAudioPostProcessor {
     private static let sampleRate = 48_000
     private static let hopSize = 480
 
-    static func process(videoURL: URL) async throws -> URL {
+    static func process(videoURL: URL, aiMix: Float) async throws -> URL {
         let streamer = try await DeepFilterNetCoreMLStreamer.load(
             configuration: .init(
                 variant: .deepFilterNet3,
@@ -20,7 +20,11 @@ enum DeepFilterNetAudioPostProcessor {
 
         let audioURL = Self.temporaryURL(extension: "caf")
         do {
-            try enhanceAudioTrack(from: asset, track: sourceAudio, using: streamer, to: audioURL)
+            try enhanceAudioTrack(from: asset,
+                                  track: sourceAudio,
+                                  using: streamer,
+                                  aiMix: aiMix,
+                                  to: audioURL)
             let resultURL = try await replaceAudio(in: videoURL, with: audioURL, asset: asset)
             try? FileManager.default.removeItem(at: videoURL)
             try? FileManager.default.removeItem(at: audioURL)
@@ -34,6 +38,7 @@ enum DeepFilterNetAudioPostProcessor {
     private static func enhanceAudioTrack(from asset: AVAsset,
                                           track: AVAssetTrack,
                                           using streamer: DeepFilterNetCoreMLStreamer,
+                                          aiMix: Float,
                                           to url: URL) throws {
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
@@ -62,16 +67,26 @@ enum DeepFilterNetAudioPostProcessor {
                                    commonFormat: .pcmFormatFloat32,
                                    interleaved: true)
         var pendingInput = [Float]()
-        var pendingOutput = [Float]()
+        var pendingDry = [Float]()
+        var pendingWet = [Float]()
         var inputSampleCount = 0
         var outputSampleCount = 0
 
         func queueOutput(_ samples: [Float]) throws {
-            pendingOutput.append(contentsOf: samples)
-            let safeCount = max(0, pendingOutput.count - 8_192)
+            pendingWet.append(contentsOf: samples)
+            let pairableCount = min(pendingDry.count, pendingWet.count)
+            let safeCount = max(0, pairableCount - 8_192)
             if safeCount > 0 {
-                try writeMonoAudio(pendingOutput, range: 0..<safeCount, to: file, format: format)
-                pendingOutput.removeFirst(safeCount)
+                let mixedSamples = mix(pendingDry,
+                                       with: pendingWet,
+                                       count: safeCount,
+                                       aiMix: aiMix)
+                try writeMonoAudio(mixedSamples,
+                                   range: 0..<safeCount,
+                                   to: file,
+                                   format: format)
+                pendingDry.removeFirst(safeCount)
+                pendingWet.removeFirst(safeCount)
                 outputSampleCount += safeCount
             }
         }
@@ -80,6 +95,7 @@ enum DeepFilterNetAudioPostProcessor {
             let samples = try extractSamples(from: sampleBuffer)
             inputSampleCount += samples.count
             pendingInput.append(contentsOf: samples)
+            pendingDry.append(contentsOf: samples)
             while pendingInput.count >= hopSize {
                 let hop = Array(pendingInput.prefix(hopSize))
                 pendingInput.removeFirst(hopSize)
@@ -98,13 +114,28 @@ enum DeepFilterNetAudioPostProcessor {
         try queueOutput(streamer.flush())
 
         let remainingCount = inputSampleCount - outputSampleCount
-        guard remainingCount >= 0, pendingOutput.count >= remainingCount else {
+        guard remainingCount >= 0, pendingDry.count >= remainingCount else {
             throw ProcessingError.outputLengthMismatch
         }
-        try writeMonoAudio(pendingOutput,
+        if pendingWet.count < remainingCount {
+            pendingWet.append(contentsOf: repeatElement(0, count: remainingCount - pendingWet.count))
+        }
+        try writeMonoAudio(mix(pendingDry,
+                               with: pendingWet,
+                               count: remainingCount,
+                               aiMix: aiMix),
                            range: 0..<remainingCount,
                            to: file,
                            format: format)
+    }
+
+    private static func mix(_ dry: [Float],
+                            with wet: [Float],
+                            count: Int,
+                            aiMix: Float) -> [Float] {
+        let mix = min(max(aiMix, 0), 1)
+        let dryMix = 1 - mix
+        return (0..<count).map { dry[$0] * dryMix + wet[$0] * mix }
     }
 
     private static func extractSamples(from sampleBuffer: CMSampleBuffer) throws -> [Float] {

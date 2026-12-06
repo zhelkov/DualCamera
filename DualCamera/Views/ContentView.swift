@@ -1851,11 +1851,13 @@ struct ContentView: View {
                         minimumZoomFactor: camera.minZoomFactor,
                         maximumZoomFactor: camera.maxZoomFactor,
                         isExpanded: $isZoomSliderVisible,
-                        showsHalfPreset: camera.hasUltraWideBackCamera,
+                        showsHalfPreset: camera.hasUltraWideBackCamera &&
+                            (!camera.isRecording && !camera.isCapturing || camera.minZoomFactor < 0.9),
                         isLandscape: isDeviceLandscape,
                         hapticsEnabled: settings.hapticsEnabled,
                         onZoomChanged: { camera.setZoom($0) },
                         onZoomCommitted: { camera.commitZoom() })
+            .allowsHitTesting(!camera.isApplyingSettings)
     }
 
     private var importedPhotoSizeControl: some View {
