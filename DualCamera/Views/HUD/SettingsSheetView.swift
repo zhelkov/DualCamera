@@ -23,16 +23,22 @@ struct SettingsSheetView: View {
         VStack(spacing: 0) {
             grabber
             heading
-            ScrollView {
-                settingsControls
-                .disabled(isRecording)
-                .toggleStyle(.switch)
-                .tint(HUDTheme.yellow)
+            GeometryReader { proxy in
+                ScrollView {
+                    settingsControls
+                        // Ширина задаётся вручную: иначе широкий ряд кнопок
+                        // растягивает содержимое и тумблеры уезжают за край.
+                        .frame(width: proxy.size.width)
+                        .disabled(isRecording)
+                        .toggleStyle(.switch)
+                        .tint(HUDTheme.yellow)
+                }
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
         }
         .padding(.horizontal, HUDTheme.settingsHorizontalPadding)
         .background(HUDTheme.settingsBackground)
+        .clipped()
         .preferredColorScheme(.dark)
     }
 
