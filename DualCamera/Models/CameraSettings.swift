@@ -200,16 +200,18 @@ final class CameraSettings {
         frameRate = VideoFrameRate(rawValue: defaults.integer(forKey: Key.frameRate)) ?? .fps30
         audioQuality = AudioRecordingQuality(rawValue: defaults.string(forKey: Key.audioQuality) ?? "") ?? .aac
         let savedNoiseSuppression = defaults.string(forKey: Key.noiseSuppression) ?? ""
+        let migratedNoiseSuppression: AudioNoiseSuppression
         switch savedNoiseSuppression {
         case "soft":
-            noiseSuppression = .aiSoft
+            migratedNoiseSuppression = .aiSoft
         case "strong", "ai":
-            noiseSuppression = .aiStrong
+            migratedNoiseSuppression = .aiStrong
         default:
-            noiseSuppression = AudioNoiseSuppression(rawValue: savedNoiseSuppression) ?? .off
+            migratedNoiseSuppression = AudioNoiseSuppression(rawValue: savedNoiseSuppression) ?? .off
         }
-        if noiseSuppression.rawValue != savedNoiseSuppression {
-            defaults.set(noiseSuppression.rawValue, forKey: Key.noiseSuppression)
+        noiseSuppression = migratedNoiseSuppression
+        if migratedNoiseSuppression.rawValue != savedNoiseSuppression {
+            defaults.set(migratedNoiseSuppression.rawValue, forKey: Key.noiseSuppression)
         }
         stabilizationEnabled = defaults.object(forKey: Key.stabilization) as? Bool ?? true
         teleprompterEnabled = defaults.bool(forKey: Key.teleprompter)
