@@ -96,8 +96,8 @@ enum AudioNoiseSuppression: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .off: return "Звук записывается без обработки."
         case .system: return "Обработка Apple и усиление уровня примерно на 3 дБ; пики ограничиваются."
-        case .aiSoft: return "На 50% смешивает исходный звук с результатом DeepFilterNet3."
-        case .aiNormal: return "Смешивает 25% исходного звука с результатом DeepFilterNet3."
+        case .aiSoft: return "Смешивает 25% исходного звука с результатом DeepFilterNet3."
+        case .aiNormal: return "Смешивает 15% исходного звука с результатом DeepFilterNet3."
         case .aiStrong: return "Полное подавление DeepFilterNet3; обработка после записи на устройстве."
         }
     }
@@ -107,8 +107,8 @@ enum AudioNoiseSuppression: String, CaseIterable, Identifiable, Hashable {
 
     var aiMix: Float? {
         switch self {
-        case .aiSoft: return 0.5
-        case .aiNormal: return 0.75
+        case .aiSoft: return 0.75
+        case .aiNormal: return 0.85
         case .aiStrong: return 1
         case .off, .system: return nil
         }
