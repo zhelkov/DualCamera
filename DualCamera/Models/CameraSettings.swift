@@ -86,19 +86,9 @@ enum AudioNoiseSuppression: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .off: return "Выкл."
         case .system: return "Системное"
-        case .aiSoft: return "Мягкий ИИ"
-        case .aiNormal: return "Обычный"
-        case .aiStrong: return "Сильный"
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .off: return "Звук записывается без обработки."
-        case .system: return "Обработка Apple и усиление уровня примерно на 3 дБ; пики ограничиваются."
-        case .aiSoft: return "Смешивает 25% исходного звука с результатом DeepFilterNet3."
-        case .aiNormal: return "Смешивает 15% исходного звука с результатом DeepFilterNet3."
-        case .aiStrong: return "Полное подавление DeepFilterNet3; обработка после записи на устройстве."
+        case .aiSoft: return "Мягкое"
+        case .aiNormal: return "Обычное"
+        case .aiStrong: return "Сильное"
         }
     }
 
@@ -171,7 +161,6 @@ final class CameraSettings {
         static let dateTime = "cameraSettings.dateTime"
         static let grid = "cameraSettings.grid"
         static let haptics = "cameraSettings.haptics"
-        static let systemVibration = "cameraSettings.systemVibration"
     }
 
     private let defaults: UserDefaults
@@ -191,7 +180,6 @@ final class CameraSettings {
     var dateTimeEnabled: Bool { didSet { defaults.set(dateTimeEnabled, forKey: Key.dateTime) } }
     var gridEnabled: Bool { didSet { defaults.set(gridEnabled, forKey: Key.grid) } }
     var hapticsEnabled: Bool { didSet { defaults.set(hapticsEnabled, forKey: Key.haptics) } }
-    var systemVibrationEnabled: Bool { didSet { defaults.set(systemVibrationEnabled, forKey: Key.systemVibration) } }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -226,7 +214,6 @@ final class CameraSettings {
         dateTimeEnabled = defaults.bool(forKey: Key.dateTime)
         gridEnabled = defaults.bool(forKey: Key.grid)
         hapticsEnabled = defaults.object(forKey: Key.haptics) as? Bool ?? true
-        systemVibrationEnabled = defaults.object(forKey: Key.systemVibration) as? Bool ?? false
     }
 
     var snapshot: CameraSettingsSnapshot {

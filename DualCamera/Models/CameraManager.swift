@@ -150,9 +150,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
     /// До этого момента кадры не пишем: после старта записи камера ещё
     /// не отдала стабильную экспозицию, иначе файл начинается с тёмного кадра.
     private var realtimeWarmupDeadline: Date?
-    /// Размер последнего кадра задней камеры — для диагностики ориентации.
-    private(set) var lastBackBufferSize = CGSize.zero
-    private var publishedBackBufferSize = CGSize.zero
     /// Кадр-заглушка на время переключения объектива: закрывает чёрный провал.
     private(set) var lensSwitchSnapshot: UIImage?
     /// Та же заглушка для второй камеры: при пересборке сессии она тоже гаснет.
@@ -393,35 +390,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
         guard !isRecording else { return }
         try? AVAudioSession.sharedInstance().setActive(false,
                                                        options: .notifyOthersOnDeactivation)
-    }
-
-    /// Текущее состояние аудиосессии — для диагностики тактильной отдачи.
-    var audioSessionDiagnostics: String {
-        let session = AVAudioSession.sharedInstance()
-        return "аудиосессия \(session.category.rawValue)"
-    }
-
-    /// Фактическая ориентация съёмки — для диагностики геометрии кадра.
-    var geometryDiagnostics: String {
-        let device: String
-        switch UIDevice.current.orientation {
-        case .portrait: device = "портрет"
-        case .portraitUpsideDown: device = "портрет ↓"
-        case .landscapeLeft: device = "ландшафт ←"
-        case .landscapeRight: device = "ландшафт →"
-        case .faceUp: device = "экран вверх"
-        case .faceDown: device = "экран вниз"
-        default: device = "не определён"
-        }
-        let raw = UIDevice.current.orientation.rawValue
-        let frameIsPortrait = lastVideoOrientation == .portrait
-            || lastVideoOrientation == .portraitUpsideDown
-        let canvas = captureSettings.outputSize(isPortrait: isPortrait)
-        let buffer = lastBackBufferSize == .zero
-            ? "нет"
-            : "\(Int(lastBackBufferSize.width))×\(Int(lastBackBufferSize.height))"
-        return "датчик: \(device)[\(raw)] · кадр: \(frameIsPortrait ? "портрет" : "ландшафт") · "
-            + "холст: \(Int(canvas.width))×\(Int(canvas.height)) · буфер: \(buffer)"
     }
 
     /// Снимает фото одновременно с обеих камер, склеивает и накладывает рисунок.
@@ -2721,12 +2689,6 @@ final class CameraManager: NSObject, AVCaptureDataOutputSynchronizerDelegate,
             latestRealtimeBackBuffer = buffer
             currentBackBuffer = buffer
             backPTS = CMSampleBufferGetPresentationTimeStamp(backData.sampleBuffer)
-            let size = CGSize(width: CVPixelBufferGetWidth(buffer),
-                              height: CVPixelBufferGetHeight(buffer))
-            if size != publishedBackBufferSize {
-                publishedBackBufferSize = size
-                updateOnMain { self.lastBackBufferSize = size }
-            }
         }
         if let frontData, !frontDropped,
            let buffer = CMSampleBufferGetImageBuffer(frontData.sampleBuffer) {

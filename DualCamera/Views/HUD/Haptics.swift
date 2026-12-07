@@ -11,8 +11,6 @@ import UIKit
 /// вибрацию. Поэтому перед запуском движка мы освобождаем аудиосессию,
 /// если сейчас никто не пишет видео.
 enum Haptics {
-    /// Пользовательский выбор: всегда использовать системную вибрацию.
-    static var preferSystemVibration = false
     /// Можно ли освободить аудиосессию: false, пока идёт запись.
     static var audioCanBeReleased = true
 
@@ -20,32 +18,8 @@ enum Haptics {
     private static let mediumGenerator = UIImpactFeedbackGenerator(style: .medium)
     private static var engine: CHHapticEngine?
 
-    private(set) static var lastError: String?
-    private(set) static var lastMechanism = "ещё не запускали"
-    private(set) static var playCount = 0
-
-    /// Номер системного звука вибрации (kSystemSoundID_Vibrate).
-    private static let vibrateSoundID: SystemSoundID = 4095
-
     static var supportsHaptics: Bool {
         CHHapticEngine.capabilitiesForHardware().supportsHaptics
-    }
-
-    static var diagnosticText: String {
-        let audio = AVAudioSession.sharedInstance()
-        var lines = [
-            "Поддержка устройства: \(supportsHaptics ? "да" : "нет")",
-            "Движок Core Haptics: \(engine != nil ? "запущен" : "не запущен")",
-            "Аудиосессия: \(audio.category.rawValue)",
-            "Освобождать аудио можно: \(audioCanBeReleased ? "да" : "нет")",
-            "Откликов сыграно: \(playCount)",
-            "Последний отклик: \(lastMechanism)",
-            "Режим: \(preferSystemVibration ? "системная вибрация" : "тактильный отклик")"
-        ]
-        if let lastError {
-            lines.append("Ошибка: \(lastError)")
-        }
-        return lines.joined(separator: "\n")
     }
 
     // MARK: - Подготовка
@@ -97,10 +71,8 @@ enum Haptics {
             }
             try newEngine.start()
             engine = newEngine
-            lastError = nil
             return true
         } catch {
-            lastError = error.localizedDescription
             engine = nil
             return false
         }
@@ -119,11 +91,6 @@ enum Haptics {
     }
 
     private static func tick(intensity: Float, sharpness: Float) {
-        playCount += 1
-        if preferSystemVibration {
-            vibrateSystem()
-            return
-        }
         // Во время записи активна аудиосессия, и Core Haptics обычно молчит.
         // Поэтому пробуем оба пути: движок и системный тактильный отклик.
         if !audioCanBeReleased {
@@ -141,7 +108,6 @@ enum Haptics {
             lightGenerator.impactOccurred(intensity: CGFloat(intensity))
             lightGenerator.prepare()
         }
-        lastMechanism = "генератор UIKit"
     }
 
     private static func playTransientCoreHaptics(intensity: Float, sharpness: Float) -> Bool {
@@ -158,18 +124,11 @@ enum Haptics {
             let pattern = try CHHapticPattern(events: [event], parameters: [])
             let player = try engine.makePlayer(with: pattern)
             try player.start(atTime: CHHapticTimeImmediate)
-            lastMechanism = "Core Haptics (тик)"
             return true
         } catch {
-            lastError = error.localizedDescription
             Haptics.engine = nil
             return false
         }
-    }
-
-    private static func vibrateSystem() {
-        AudioServicesPlaySystemSound(vibrateSoundID)
-        lastMechanism = "системная вибрация"
     }
 
     /// Короткий системный тактильный отклик (звуки 1519/1520 — только тактильные,
@@ -177,43 +136,5 @@ enum Haptics {
     private static func playSystemHapticTick(strong: Bool) {
         let soundID: SystemSoundID = strong ? 1520 : 1519
         AudioServicesPlaySystemSound(soundID)
-        lastMechanism = "системный тактильный отклик"
-    }
-
-    // MARK: - Диагностика
-
-    /// Пошаговая проверка: каждый способ отдельно, с отчётом в текстовом виде.
-    static func runStepTest(log: @escaping (String) -> Void) {
-        var lines: [String] = []
-        func append(_ line: String) {
-            lines.append(line)
-            log(lines.joined(separator: "\n"))
-        }
-
-        append(diagnosticText)
-        append("")
-        append("Шаг 1 из 3: генератор UIKit")
-        lightGenerator.prepare()
-        mediumGenerator.impactOccurred(intensity: 1)
-        append("  вызван")
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            append("Шаг 2 из 3: Core Haptics")
-            let audioFreed = releaseAudioIfPossible()
-            if audioFreed {
-                append("  аудиосессия освобождена перед запуском")
-            }
-            let played = playTransientCoreHaptics(intensity: 1.0, sharpness: 0.7)
-            append(played ? "  сыграл" : "  НЕ сыграл")
-
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                append("Шаг 3 из 3: системная вибрация")
-                vibrateSystem()
-                append("  вызвана")
-                append("")
-                append("Если не ощутили ни одного шага — вибрация выключена")
-                append("в настройках системы или включён режим энергосбережения.")
-            }
-        }
     }
 }

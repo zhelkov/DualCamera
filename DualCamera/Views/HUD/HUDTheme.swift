@@ -159,6 +159,10 @@ enum HUDTheme {
     static let settingsOptionHorizontalPadding: CGFloat = 7
     /// Допустимое сжатие подписи, чтобы ряд кнопок не выходил за блок.
     static let settingsOptionMinimumScale: CGFloat = 0.7
+    /// Отступ тумблера от правого края листа настроек.
+    static let settingsToggleTrailingInset: CGFloat = 12
+    /// Всплывающие панели (размер PiP, настройки фото) гаснут после простоя.
+    static let panelAutoHideDelay: TimeInterval = 2
     static let settingsOptionCornerRadius: CGFloat = 10
     static let settingsTextFieldPadding: CGFloat = 10
     static let settingsTextFieldCornerRadius: CGFloat = 10
@@ -223,7 +227,8 @@ enum HUDTheme {
     static let teleprompterDotsHitSize: CGFloat = 46
     /// Высота строки повёрнутого текста (дата/время в ландшафте).
     static let statusLabelsLandscapeTextHeight: CGFloat = 13
-    static let frontLightOverlayOpacity: CGFloat = 0.92
+    /// Ширина белой рамки фронтальной подсветки по бокам экрана.
+    static let frontLightBorderWidth: CGFloat = 20
     static let frontLightTransitionDuration: TimeInterval = 0.18
     static let pointerMarkerSize: CGFloat = 52
     static let pointerMarkerPulseScale: CGFloat = 1.08

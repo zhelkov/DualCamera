@@ -4,12 +4,9 @@ struct SettingsSheetView: View {
     @Bindable var settings: CameraSettings
     let isRecording: Bool
     let hasImportedMedia: Bool
-    let geometryDiagnostics: String
     let imageAdjustmentError: String?
 
     @Environment(\.dismiss) private var dismiss
-
-    @State private var hapticDiagnostics: String?
 
     /// Версия сборки — чтобы на устройстве было видно, что установлено.
     private static var versionText: String {
@@ -85,34 +82,10 @@ struct SettingsSheetView: View {
             frameRateGroup
             audioQualityGroup
             noiseSuppressionGroup
-            Toggle("Стабилизация", isOn: $settings.stabilizationEnabled)
-            teleprompterControls
-            Toggle("Дата и время на экране", isOn: $settings.dateTimeEnabled)
-            Toggle("Показать сетку", isOn: $settings.gridEnabled)
-            Toggle("Тактильная отдача", isOn: $settings.hapticsEnabled)
-            Toggle("Сильная вибрация", isOn: $settings.systemVibrationEnabled)
-            Button {
-                Haptics.runStepTest { text in
-                    hapticDiagnostics = text
-                }
-            } label: {
-                Text("Проверить отклик (3 шага)")
-                    .font(.system(size: HUDTheme.settingsOptionFontSize, weight: .medium))
-                    .foregroundStyle(HUDTheme.yellow)
-                    .frame(maxWidth: .infinity, minHeight: HUDTheme.settingsOptionHeight)
-                    .background(HUDTheme.settingsOptionsFill,
-                                in: RoundedRectangle(cornerRadius: HUDTheme.settingsOptionCornerRadius))
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Срабатывает даже при выключенном переключателе")
-            if let hapticDiagnostics {
-                Text(hapticDiagnostics)
-                    .font(.system(size: HUDTheme.settingsHintFontSize))
-                    .foregroundStyle(HUDTheme.settingsSecondaryText)
-            }
-            Text(geometryDiagnostics)
-                .font(.system(size: HUDTheme.settingsHintFontSize))
-                .foregroundStyle(HUDTheme.settingsSecondaryText)
+            settingsToggle("Стабилизация", isOn: $settings.stabilizationEnabled)
+            settingsToggle("Дата и время на экране", isOn: $settings.dateTimeEnabled)
+            settingsToggle("Показать сетку", isOn: $settings.gridEnabled)
+            settingsToggle("Тактильная отдача", isOn: $settings.hapticsEnabled)
             if let imageAdjustmentError {
                 Text(imageAdjustmentError)
                     .font(.system(size: HUDTheme.settingsHintFontSize))
@@ -126,10 +99,15 @@ struct SettingsSheetView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: settings.audioQuality) { _, _ in settings.hapticsEnabled }
         .sensoryFeedback(.impact(weight: .light), trigger: settings.noiseSuppression) { _, _ in settings.hapticsEnabled }
         .sensoryFeedback(.impact(weight: .light), trigger: settings.stabilizationEnabled) { _, _ in settings.hapticsEnabled }
-        .sensoryFeedback(.impact(weight: .light), trigger: settings.teleprompterEnabled) { _, _ in settings.hapticsEnabled }
         .sensoryFeedback(.impact(weight: .light), trigger: settings.dateTimeEnabled) { _, _ in settings.hapticsEnabled }
         .sensoryFeedback(.impact(weight: .light), trigger: settings.gridEnabled) { _, _ in settings.hapticsEnabled }
         .sensoryFeedback(.impact(weight: .light), trigger: settings.hapticsEnabled) { _, _ in settings.hapticsEnabled }
+    }
+
+    /// Строка-переключатель: тумблер не прижимается к правому краю листа.
+    private func settingsToggle(_ title: String, isOn: Binding<Bool>) -> some View {
+        Toggle(title, isOn: isOn)
+            .padding(.trailing, HUDTheme.settingsToggleTrailingInset)
     }
 
     private var aspectRatioGroup: some View {
@@ -191,33 +169,16 @@ struct SettingsSheetView: View {
 
     private var noiseSuppressionGroup: some View {
         optionGroup("Шумоподавление") {
-            VStack(alignment: .leading, spacing: HUDTheme.settingsHintSpacing) {
-                LazyVGrid(columns: [
-                    GridItem(.flexible(), spacing: HUDTheme.settingsOptionSpacing),
-                    GridItem(.flexible(), spacing: HUDTheme.settingsOptionSpacing)
-                ], spacing: HUDTheme.settingsOptionSpacing) {
-                    ForEach(AudioNoiseSuppression.allCases) { value in
-                        optionButton(value.title, isSelected: settings.noiseSuppression == value) {
-                            settings.noiseSuppression = value
-                        }
+            LazyVGrid(columns: [
+                GridItem(.flexible(), spacing: HUDTheme.settingsOptionSpacing),
+                GridItem(.flexible(), spacing: HUDTheme.settingsOptionSpacing)
+            ], spacing: HUDTheme.settingsOptionSpacing) {
+                ForEach(AudioNoiseSuppression.allCases) { value in
+                    optionButton(value.title, isSelected: settings.noiseSuppression == value) {
+                        settings.noiseSuppression = value
                     }
                 }
-                Text(settings.noiseSuppression.detail)
-                    .font(.system(size: HUDTheme.settingsHintFontSize))
-                    .foregroundStyle(HUDTheme.settingsSecondaryText)
             }
-        }
-    }
-
-    @ViewBuilder
-    private var teleprompterControls: some View {
-        Toggle("Телесуфлёр", isOn: $settings.teleprompterEnabled)
-        if settings.teleprompterEnabled {
-            TextField("Текст для телесуфлёра", text: $settings.teleprompterText, axis: .vertical)
-                .lineLimit(HUDTheme.teleprompterMinimumLines...HUDTheme.teleprompterMaximumLines)
-                .padding(HUDTheme.settingsTextFieldPadding)
-                .background(HUDTheme.settingsTextFieldFill,
-                            in: RoundedRectangle(cornerRadius: HUDTheme.settingsTextFieldCornerRadius))
         }
     }
 

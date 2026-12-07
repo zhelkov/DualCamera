@@ -40,6 +40,7 @@ struct ContentView: View {
     @State private var importedPhotoInnerOffset: CGSize = .zero
     @State private var importedPhotoOpacity: Double = 1
     @State private var isPhotoControlsVisible = false
+    @State private var photoControlsHideWorkItem: DispatchWorkItem?
     @State private var photoInnerDragBase: CGSize?
     @State private var photoHoldWorkItem: DispatchWorkItem?
     /// Фактическая доля положения окна PiP в рамке кадра.
@@ -103,7 +104,6 @@ struct ContentView: View {
                 SettingsSheetView(settings: settings,
                                   isRecording: camera.isRecording || camera.isApplyingSettings,
                                   hasImportedMedia: camera.importedVideoURL != nil,
-                                  geometryDiagnostics: camera.geometryDiagnostics,
                                   imageAdjustmentError: camera.imageAdjustmentError)
                     .presentationDetents([.fraction(HUDTheme.settingsSheetHeight), .large])
                     .presentationDragIndicator(.hidden)
@@ -167,7 +167,6 @@ struct ContentView: View {
                 await camera.requestAccessAndSetup()
             }
             .onAppear {
-                Haptics.preferSystemVibration = settings.systemVibrationEnabled
                 Haptics.audioCanBeReleased = !camera.isRecording
                 Haptics.prepare()
                 UIDevice.current.beginGeneratingDeviceOrientationNotifications()
@@ -225,9 +224,6 @@ struct ContentView: View {
             .onChange(of: settings.snapshot) { _, snapshot in
                 camera.applyCaptureSettings(snapshot)
             }
-            .onChange(of: settings.systemVibrationEnabled) { _, enabled in
-                Haptics.preferSystemVibration = enabled
-            }
             .onChange(of: settings.teleprompterEnabled) { _, enabled in
                 guard !enabled else { return }
                 teleprompter.stop()
@@ -252,9 +248,7 @@ struct ContentView: View {
         ZStack {
             previewStack
             if isFrontLightEnabled && isFrontLightAvailable {
-                Color.white.opacity(HUDTheme.frontLightOverlayOpacity)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+                frontLightFrame
                     .transition(.opacity)
             }
             cameraSettingsOverlay
@@ -267,6 +261,31 @@ struct ContentView: View {
         }
         .simultaneousGesture(hidePanelsSwipe)
         .simultaneousGesture(restorePanelsTap)
+    }
+
+    /// Фронтальная подсветка: белая рамка по краям кадра и белые верхняя
+    /// и нижняя полосы — экран светит, но изображение в центре не закрыто.
+    private var frontLightFrame: some View {
+        GeometryReader { geometry in
+            let topStrip = max(HUDTheme.topStripMinimumHeight,
+                               geometry.safeAreaInsets.top + HUDTheme.topSafeAreaAddition)
+            let border = HUDTheme.frontLightBorderWidth
+            VStack(spacing: 0) {
+                Color.white
+                    .frame(height: topStrip)
+                HStack(spacing: 0) {
+                    Color.white
+                        .frame(width: border)
+                    Spacer(minLength: 0)
+                    Color.white
+                        .frame(width: border)
+                }
+                Color.white
+                    .frame(height: HUDTheme.bottomStripMinimumHeight)
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .allowsHitTesting(false)
     }
 
     /// Короткий свайп вниз скрывает блоки с кнопками.
@@ -971,13 +990,31 @@ struct ContentView: View {
     private func schedulePhotoLongPress() {
         let workItem = DispatchWorkItem {
             Haptics.selection()
-            withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
-                isPhotoControlsVisible.toggle()
-            }
+            showPhotoControls()
             photoHoldWorkItem = nil
         }
         photoHoldWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: workItem)
+    }
+
+    /// Панель настроек фото живёт, пока её используют, и гаснет через 2 с простоя.
+    private func showPhotoControls() {
+        withAnimation(.easeInOut(duration: HUDTheme.stateTransitionDuration)) {
+            isPhotoControlsVisible = true
+        }
+        schedulePhotoControlsHide()
+    }
+
+    private func schedulePhotoControlsHide() {
+        photoControlsHideWorkItem?.cancel()
+        let workItem = DispatchWorkItem {
+            withAnimation(.easeOut(duration: HUDTheme.stateTransitionDuration)) {
+                isPhotoControlsVisible = false
+            }
+        }
+        photoControlsHideWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + HUDTheme.panelAutoHideDelay,
+                                      execute: workItem)
     }
 
     /// Передаёт настройки фото в запись: смещение полотна и картинки,
@@ -1374,6 +1411,12 @@ struct ContentView: View {
                         .padding(.bottom, HUDTheme.bottomStripMinimumHeight
                                  + HUDTheme.zoomControlFixedHeight)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else if camera.importedPhoto != nil, isPhotoControlsVisible, !isHudPanelsHidden {
+                    importedPhotoSizeControl
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, HUDTheme.bottomStripMinimumHeight
+                                 + HUDTheme.zoomControlFixedHeight)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -1443,7 +1486,8 @@ struct ContentView: View {
             }
         }
         pipSizeHideWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: workItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + HUDTheme.panelAutoHideDelay,
+                                      execute: workItem)
     }
 
     private func closePipSizePanel() {
@@ -1701,10 +1745,6 @@ struct ContentView: View {
                             DrawingPaletteView(engine: drawing, hapticsEnabled: settings.hapticsEnabled)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                         }
-                        if camera.importedPhoto != nil && isPhotoControlsVisible {
-                            importedPhotoSizeControl
-                                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-                        }
                     }
                 ),
                 teleprompterButton: AnyView(teleprompterButton)
@@ -1860,8 +1900,9 @@ struct ContentView: View {
             .allowsHitTesting(!camera.isApplyingSettings)
     }
 
+    /// Полотно, картинка и прозрачность вставленного фото: панель как у баланса белого.
     private var importedPhotoSizeControl: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 10) {
             photoSliderRow(title: "Полотно",
                            value: Binding(get: { Double(importedImageWidthFraction) },
                                           set: { newValue in
@@ -1885,30 +1926,30 @@ struct ContentView: View {
                            range: 0.1...1.0,
                            display: "\(Int(importedPhotoOpacity * 100))%")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(HUDTheme.glass, in: RoundedRectangle(cornerRadius: 16))
+        .panelBackground()
     }
 
     private func photoSliderRow(title: String,
                                 value: Binding<Double>,
                                 range: ClosedRange<Double>,
                                 display: String) -> some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(.white)
-                .frame(width: 82, alignment: .leading)
+        VStack(spacing: 2) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                Spacer(minLength: 0)
+                Text(display)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(HUDTheme.yellow)
+                    .monospacedDigit()
+            }
             Slider(value: value, in: range)
-                .tint(.white)
-                .frame(width: 130)
-            Text(display)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white)
-                .frame(width: 40, alignment: .trailing)
+                .tint(HUDTheme.yellow)
         }
         .onChange(of: value.wrappedValue) { _, _ in
             pushPhotoOverlayToCamera()
+            schedulePhotoControlsHide()
         }
     }
 
